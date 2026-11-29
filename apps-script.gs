@@ -11,7 +11,7 @@ const SHEET = 'Kästchen';
 const LOG_SHEET = 'Protokoll';
 const PHOTO_FOLDER = 'Lego-Lager Fotos';
 const BACKUP_FOLDER = 'Lego-Lager Sicherungen';
-const SCRIPT_VERSION = 3;
+const SCRIPT_VERSION = 4;
 
 function doGet(e) { return handle_(e && e.parameter ? e.parameter : {}); }
 function doPost(e) {
@@ -39,6 +39,7 @@ function handle_(p) {
       return out_({ ok: true, version: SCRIPT_VERSION, rows: data.slice(1) });
     }
     if (p.action === 'write') return write_(ss, sh, data, p);
+    if (p.action === 'merge') return merge_(ss, sh, data, p);
     if (p.action === 'backup') return backup_(ss, p);
     if (p.action === 'backups') return listBackups_();
     if (p.action === 'restore') return restore_(p);
@@ -89,6 +90,48 @@ function write_(ss, sh, data, p) {
 
   if (!verified) return out_({ ok: false, step: 'gegenpruefung', error: 'Nach dem Schreiben steht etwas anderes in Zeile ' + row + '.', row: row, written: written });
   return out_({ ok: true, already: same, row: row, previous: cur, written: written, photo: photo });
+}
+
+/** Zusammenführen: ein Ziel-Kästchen bekommt das Teil, andere Kästchen werden geleert – alles oder nichts. */
+function merge_(ss, sh, data, p) {
+  const rowOf = box => {
+    let idx = -1;
+    for (let i = 1; i < data.length; i++) if (data[i][0].trim() === box) { if (idx >= 0) throw new Error('Kästchen ' + box + ' steht mehrfach in Spalte A.'); idx = i; }
+    if (idx < 0) throw new Error('Kästchen ' + box + ' nicht in Spalte A gefunden.');
+    return idx;
+  };
+  const cur = idx => ({ parts: data[idx][1].trim(), name: data[idx][2].trim(), note: data[idx][3].trim() });
+  let into, clear;
+  try {
+    const t = p.into || {};
+    into = { box: String(t.box || '').trim(), parts: String(t.parts || '').trim(), name: String(t.name || '').trim(), note: String(t.note || '').trim(), expect: String(t.expect == null ? '' : t.expect).trim() };
+    if (!/^\d+$/.test(into.box) || !into.parts) throw new Error('Ziel-Kästchen oder Teilenummer fehlt.');
+    into.idx = rowOf(into.box);
+    clear = (p.clear || []).map(c => ({ box: String(c.box).trim(), expect: String(c.expect == null ? '' : c.expect).trim() })).filter(c => c.box !== into.box);
+    clear.forEach(c => { c.idx = rowOf(c.box); });
+  } catch (e) { return out_({ ok: false, step: 'pruefen', error: e.message }); }
+  const ci = cur(into.idx);
+  const already = ci.parts === into.parts && ci.name === into.name && ci.note === into.note && clear.every(c => !cur(c.idx).parts);
+  if (!already) {
+    if (ci.parts !== into.expect && ci.parts !== into.parts) return out_({ ok: false, step: 'konflikt', error: 'Kästchen ' + into.box + ' hat inzwischen einen anderen Inhalt.', current: ci, box: into.box });
+    for (const c of clear) { const cc = cur(c.idx); if (cc.parts && cc.parts !== c.expect) return out_({ ok: false, step: 'konflikt', error: 'Kästchen ' + c.box + ' hat inzwischen einen anderen Inhalt.', current: cc, box: c.box }); }
+  }
+  let photo = null;
+  if (p.photo) { try { photo = savePhoto_(into.box, p.photo, true); } catch (e) { return out_({ ok: false, step: 'foto', error: 'Foto konnte nicht gespeichert werden: ' + (e.message || e) + ' (Tabelle wurde NICHT geändert)' }); } }
+  const before = { into: ci, clear: clear.map(c => cur(c.idx)) };
+  if (!already) {
+    sh.getRange(into.idx + 1, 2, 1, 3).setNumberFormat('@').setValues([[into.parts, into.name, into.note]]);
+    clear.forEach(c => sh.getRange(c.idx + 1, 2, 1, 3).setNumberFormat('@').setValues([['', '', '']]));
+    SpreadsheetApp.flush();
+  }
+  const back = idx => { const r = sh.getRange(idx + 1, 1, 1, 4).getDisplayValues()[0]; return { box: r[0].trim(), parts: r[1].trim(), name: r[2].trim(), note: r[3].trim() }; };
+  const wi = back(into.idx), wc = clear.map(c => back(c.idx));
+  const ok = wi.parts === into.parts && wi.name === into.name && wi.note === into.note && wc.every(w => !w.parts && !w.name && !w.note);
+  const tag = already ? 'war schon so eingetragen' : (ok ? 'ok' : 'ABWEICHUNG');
+  log_(ss, [new Date(), p.client || '', into.box, into.idx + 1, before.into.parts, before.into.name, before.into.note, wi.parts, wi.name, wi.note, 'Zusammenführung (Ziel): ' + tag, photo ? photo.url : '']);
+  clear.forEach((c, k) => log_(ss, [new Date(), p.client || '', c.box, c.idx + 1, before.clear[k].parts, before.clear[k].name, before.clear[k].note, '', '', '', 'Zusammenführung: geleert, Inhalt nach ' + into.box + ' – ' + tag, '']));
+  if (!ok) return out_({ ok: false, step: 'gegenpruefung', error: 'Nach dem Schreiben stimmt die Tabelle nicht.', written: wi, cleared: wc });
+  return out_({ ok: true, already: already, row: into.idx + 1, written: wi, cleared: wc.map(w => w.box), photo: photo });
 }
 
 function savePhoto_(box, b64, onlyIfMissing) {

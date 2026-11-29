@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.4';
+const VERSION = '3.5';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -230,6 +230,26 @@ function route() {
   if (h === 'shop' || h === 'settings') return { v: h };
   return { v: 'sets' };
 }
+/* Rückgängig / Wiederholen fürs Einsortieren (gilt für diese Sitzung) */
+const hist = { undo: [], redo: [] };
+function histStep(from, to, useAfter) {
+  const c = from.pop(); if (!c) return;
+  const s = S.sets[c.s], it = s && s.items[c.i];
+  if (!it) return histStep(from, to, useAfter);
+  const st = useAfter ? c.after : c.before;
+  it.found = st.found; it.done = st.done; to.push(c);
+  save('sets'); render();
+  toast(`${useAfter ? 'Wiederholt' : 'Rückgängig'}: ${c.label} → ${st.found}/${it.qty}`);
+}
+function undoBar(v) {
+  const u = $('#undo'); if (!u) return;
+  const show = (v === 'set' || v === 'box') && (hist.undo.length || hist.redo.length);
+  u.hidden = !show; if (!show) return;
+  u.querySelector('[data-a="undo"]').disabled = !hist.undo.length;
+  u.querySelector('[data-a="redo"]').disabled = !hist.redo.length;
+  u.querySelector('.ul').textContent = hist.undo.length ? hist.undo[hist.undo.length - 1].label : '';
+}
+
 function render() {
   const r = route();
   const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
@@ -255,6 +275,7 @@ function render() {
   else if (r.v === 'set') m.innerHTML = set ? vSet(set) : '<p class="empty">Set nicht gefunden.</p>';
   else m.innerHTML = vSets();
   if (r.v === 'scan' || r.v === 'scanitem') fillPhotos();
+  undoBar(r.v);
 }
 const img = (u, cls = '') => u ? `<img src="${esc(u)}" alt="" loading="lazy" class="${cls}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'kein Bild'}))">` : '<div class="ph">kein Bild</div>';
 
@@ -468,15 +489,23 @@ document.addEventListener('click', async ev => {
     if (!await ask(`<h3>Beutelnummer ändern?</h3><p>${esc(s.num)} ${esc(s.name)}<br>${esc(s.bag || '–')} → <b>${esc(v)}</b></p><p class="mut">Ist das Etikett schon gedruckt, danach neu drucken.</p>`, 'Ändern')) return;
     s.bag = v; s.printed = false; save('sets'); render(); return;
   }
+  if (a === 'undo') return histStep(hist.undo, hist.redo, false);
+  if (a === 'redo') return histStep(hist.redo, hist.undo, true);
   if (r.v === 'set' || (r.v === 'box' && el.dataset.s)) {
     const s = r.v === 'set' ? S.sets[r.id] : S.sets[el.dataset.s]; if (!s) return;
     if (r.v === 'box' && !['inc', 'dec', 'done'].includes(a)) return;
     if (a === 'bag' || a === 'unbag') { s.bagged = a === 'bag'; save('sets'); const sp = s.bagged && slotOf(s.num); if (sp) { delete S.slots[sp]; save('slots'); toast(`${sp} ist wieder frei`); } render(); return; }
     if (a === 'del') { if (armed !== 'del') { armed = 'del'; render(); return; } delete S.sets[s.num]; armed = null; save('sets'); location.hash = '#sets'; toast('Set gelöscht'); return; }
     const it = s.items[+el.dataset.i]; if (!it) return;
+    const before = { found: it.found, done: it.done };
     if (a === 'inc') { if (it.done) return; it.found = Math.min(it.qty, it.found + 1); if (it.found >= it.qty) it.done = true; }
     if (a === 'dec') { it.found = Math.max(0, it.found - 1); it.done = false; }
     if (a === 'done') { it.done = !it.done; if (it.done && it.found < it.qty) toast(`${it.qty - it.found}× auf die Einkaufsliste`); }
+    if (before.found !== it.found || before.done !== it.done) {
+      hist.undo.push({ s: s.num, i: +el.dataset.i, before, after: { found: it.found, done: it.done }, label: `${s.bag || s.num} · ${it.part} ${CN[it.color] || it.color}` });
+      if (hist.undo.length > 200) hist.undo.shift();
+      hist.redo = [];
+    }
     save('sets'); render(); return;
   }
   if (a === 'got') { const s = S.sets[el.dataset.s], it = s && s.items[+el.dataset.i]; if (it) { it.found = it.qty; it.done = true; save('sets'); render(); toast('Als erhalten eingetragen'); } return; }

@@ -141,10 +141,10 @@ function vScan() {
   if (all.length && !list.length && !chk.length) h += '<p class="empty">Alles gespeichert.</p>';
   for (const it of list) {
     const top = !it.parts && it.cands && it.cands[0];
-    const dup = it.status === 'gespeichert' ? [] : partCheck(it, it.parts || (top ? top.id : ''));
+    const dup = it.status === 'gespeichert' || it.merge ? [] : partCheck(it, it.parts || (top ? top.id : ''));
     const len = !it.parts && top && isLong(top.name);
     h += `<a class="card" href="#scan/${esc(it.id)}"><img class="thumb" data-ph="${esc(it.id)}" alt=""><div><div class="l1"><b style="flex:none">Kästchen ${esc(it.box)}</b> ${chip(it)}${dup.length ? '<span class="chip warnchip">Duplikat?</span>' : ''}</div>
-      <div class="nm ${it.err ? 'miss' : 'mut'}">${it.err ? esc(it.err.msg) : it.parts ? esc(it.parts) + (it.name ? ' · ' + esc(it.name) : '') : top ? `Vorschlag ${esc(top.id)} (${Math.round(top.score * 100)} %)${len ? ' · Länge messen' : ''}` : 'noch keine Teilenummer'}</div>
+      <div class="nm ${it.err ? 'miss' : 'mut'}">${it.err ? esc(it.err.msg) : it.merge && it.status !== 'gespeichert' ? `→ zusammenführen in Kästchen ${esc(it.merge.into.box)}` : it.parts ? esc(it.parts) + (it.name ? ' · ' + esc(it.name) : '') : top ? `Vorschlag ${esc(top.id)} (${Math.round(top.score * 100)} %)${len ? ' · Länge messen' : ''}` : 'noch keine Teilenummer'}</div>
       ${dup.map(x => `<div class="nm" style="white-space:normal;font-size:13px;color:var(--warn)">⚠︎ ${esc(x)}</div>`).join('')}</div></a>`;
   }
   if (all.length) h += `<div class="row2" style="margin-top:16px">${nSaved ? `<button data-a="s-showsaved">${showSaved ? 'Gespeicherte ausblenden' : `${nSaved} gespeicherte zeigen`}</button>` : ''}<button data-a="s-log">Protokoll teilen</button></div>${nSaved && showSaved ? '<div class="row2"><button data-a="s-clean">Gespeicherte vom iPhone entfernen</button></div>' : ''}`;
@@ -171,10 +171,15 @@ function vScanItem(it) {
     h += `<div class="okbox">Gespeichert in Zeile ${esc(s.row)} · ${esc(tm(s.at))}${s.already ? ' (war schon so eingetragen)' : ''}</div>
       <div class="bignr">${esc(it.parts)}</div><div>${esc(it.name)}</div>${it.note ? `<div class="mut">${esc(it.note)}</div>` : ''}
       ${s.photo && safeUrl(s.photo.url) ? `<p><a href="${esc(safeUrl(s.photo.url))}" target="_blank" rel="noopener">Foto in Google Drive</a></p>` : ''}`;
+  } else if (it.status === 'bestaetigt' && it.merge) {
+    const m = it.merge;
+    h += `<div class="okbox" style="background:var(--card);color:inherit"><b>Zusammenführung</b><div style="margin-top:6px">Kästchen <b>${esc(m.into.box)}</b> bekommt <b>${esc(m.into.parts)}</b>${m.into.name ? ' – ' + esc(m.into.name) : ''}</div>${m.clear.map(c => `<div>Kästchen <b>${esc(c.box)}</b> wird frei${c.expect ? ` <span class="mut">(war ${esc(c.expect)})</span>` : ''}</div>`).join('')}</div>`;
+    bar = `<button data-a="s-edit">Ändern</button><button class="pri" data-a="s-save" ${saveBusy ? 'disabled' : ''}>${saveBusy === it.id ? 'Speichere …' : 'In Tabelle speichern'}</button>`;
   } else if (it.status === 'bestaetigt') {
     const c = boxCheck(it.box, it.id);
     h += `<div class="bignr">${esc(it.parts)}</div><div>${esc(it.name) || '<span class="mut">ohne Bezeichnung</span>'}</div>${it.note ? `<div class="mut">Notiz: ${esc(it.note)}</div>` : ''}
       <p class="mut" style="font-size:14px">Vorher in der Tabelle: ${c.cur && c.cur.parts ? esc(c.cur.parts) : 'leer'}</p>${warnHTML([...c.w, ...partCheck(it, it.parts)])}`;
+    if (dupBoxes(it, it.parts).length) h += `<div class="row2"><button data-a="s-merge">Zusammengeführt in anderes Kästchen …</button></div>`;
     if (it.err && it.err.step === 'konflikt' && it.err.current) h += `<button class="warn wide" data-a="s-force">Aktuellen Inhalt „${esc(it.err.current.parts)}“ überschreiben</button>`;
     bar = `<button data-a="s-edit">Ändern</button><button class="pri" data-a="s-save" ${saveBusy ? 'disabled' : ''}>${saveBusy === it.id ? 'Speichere …' : 'In Tabelle speichern'}</button>`;
   } else {
@@ -188,6 +193,7 @@ function vScanItem(it) {
       <label class="chk"><input type="checkbox" id="dunsure" ${it.unsure ? 'checked' : ''}> Unsicher – „bitte prüfen“ vermerken</label>
       <div id="dwarn">${warnHTML(partCheck(it, it.parts))}</div>
       <details><summary>Kästchennummer ändern</summary><div class="row2"><input id="dbox" inputmode="numeric" pattern="[0-9]*" value="${esc(it.box)}" aria-label="Kästchennummer"><button data-a="s-renum">Übernehmen</button></div></details>`;
+    h += `<div class="row2"><button data-a="s-merge">Zusammengeführt in anderes Kästchen …</button></div>`;
     bar = `<button class="pri" data-a="s-confirm">Bestätigen</button>`;
   }
   h += `<details ${it.err ? 'open' : ''}><summary>Protokoll (${it.log.length})</summary><div class="log">${it.log.map(([t, m, l]) => `<div class="${l === 'err' ? 'miss' : ''}"><span class="mut">${esc(tm(t))}</span> ${esc(m)}</div>`).join('')}</div>
@@ -207,6 +213,55 @@ function ask(html, ok, cls = 'pri', mark) {
   });
 }
 
+/* ---------- Zusammenführen ---------- */
+function dupBoxes(it, parts) {
+  const out = new Set();
+  for (const p of splitParts(parts)) for (const k of keysFor({ part: p })) for (const b of (S.locs.map[k] || [])) if (b !== it.box) out.add(b);
+  return [...out].sort(boxSort);
+}
+function mergePlan(it, into, clearSel) {
+  const B = S.locs.boxes || {}, cur = B[into] || { parts: '', name: '', note: '' };
+  const mine = splitParts(it.parts), have = splitParts(cur.parts);
+  const parts = have.length ? [...have, ...mine.filter(p => !have.includes(p))].join(', ') : mine.join(', ');
+  const from = [it.box, ...clearSel].filter(b => b !== into);
+  const noteAdd = 'zusammengelegt aus ' + from.join(', ');
+  return {
+    into: { box: into, parts, name: cur.name || it.name, note: [cur.note, noteAdd].filter(Boolean).join('; '), expect: cur.parts || '' },
+    clear: from.map(b => ({ box: b, expect: (B[b] && B[b].parts) || '' }))
+  };
+}
+let mergeInput = '';
+async function askMerge(it) {
+  const parts = splitParts($('#dparts') ? $('#dparts').value : it.parts).join(', ') || it.parts;
+  if (!parts) { toast('Erst die Teilenummer eintragen'); return; }
+  it.parts = parts;
+  const dups = dupBoxes(it, parts), B = S.locs.boxes || {};
+  mergeInput = dups[0] || '';
+  window.__mclr = [it.box, ...dups];
+  const row = b => `<label class="chk" style="margin:4px 0"><input type="checkbox" class="mclr" value="${esc(b)}" checked> Kästchen ${esc(b)} wird frei <span class="mut" style="font-size:13px">(${esc((B[b] && B[b].parts) || 'leer')})</span></label>`;
+  const pr = ask(`<h3>Zusammengeführt</h3><p class="mut" style="font-size:14px">Teil ${esc(parts)} aus Kästchen ${esc(it.box)}${dups.length ? ' und ' + dups.map(esc).join(', ') : ''}. In welches Kästchen hast du alles gekippt?</p>
+    <input id="mergeinto" inputmode="numeric" pattern="[0-9]*" value="${esc(mergeInput)}" aria-label="Ziel-Kästchen" style="font-size:22px;font-weight:700;text-align:center">
+    <p class="mut" style="font-size:14px;margin:10px 0 2px">Danach leer und frei:</p>${row(it.box)}${dups.map(row).join('')}`, 'Übernehmen');
+  syncMerge();
+  const r = await pr;
+  if (!r) return;
+  const into = String(+mergeInput || '');
+  const chosen = (window.__mclr || []).filter(b => b !== into);
+  if (!into || +into < 1 || +into > MAXBOX) { toast(`Ziel-Kästchen 1–${MAXBOX} angeben`); return; }
+  const plan = mergePlan(it, into, chosen.filter(b => b !== it.box));
+  if (!chosen.includes(it.box)) plan.clear = plan.clear.filter(c => c.box !== it.box);
+  it.name = it.name || plan.into.name;
+  it.merge = plan; it.status = 'bestaetigt'; it.err = null; it.check = null; it.confirmed = { at: new Date().toISOString() };
+  logIt(it, `Zusammenführung bestätigt: ${plan.into.box} ← ${plan.into.parts}; frei: ${plan.clear.map(c => c.box).join(', ') || '–'}`);
+  save('scan'); render();
+}
+function syncMerge() {
+  const t = String(+mergeInput || '');
+  document.querySelectorAll('.mclr').forEach(x => { const on = x.value === t; x.disabled = on; x.parentElement.style.opacity = on ? .35 : 1; });
+}
+document.addEventListener('input', e => { if (e.target.id === 'mergeinto') { mergeInput = e.target.value.trim(); syncMerge(); } });
+document.addEventListener('change', e => { if (e.target.classList && e.target.classList.contains('mclr')) window.__mclr = [...document.querySelectorAll('.mclr:checked')].map(x => x.value); });
+
 function markCheck(it, issues) {
   it.check = { at: new Date().toISOString(), issues };
   logIt(it, 'Im Keller prüfen: ' + issues.join(' | '));
@@ -214,8 +269,40 @@ function markCheck(it, issues) {
 }
 
 /* ---------- Speichern ---------- */
+async function saveMerge(it) {
+  const m = it.merge;
+  saveBusy = it.id; render();
+  logIt(it, 'Zusammenführung wird gespeichert');
+  try {
+    const blob = await getPhoto(it.id);
+    const r = await gs({ action: 'merge', client: 'app:' + it.id, into: m.into, clear: m.clear, photo: blob ? await b64(blob) : '' });
+    if (r.written.parts !== m.into.parts) throw Object.assign(new Error('Gegenprüfung: Tabelle enthält etwas anderes als gesendet'), { step: 'gegenpruefung' });
+    it.status = 'gespeichert'; it.err = null; it.check = null;
+    it.saved = { row: r.row, at: new Date().toISOString(), already: !!r.already, photo: r.photo, merged: true };
+    logIt(it, `Zusammengeführt in Kästchen ${m.into.box} (Zeile ${r.row}); frei: ${(r.cleared || []).join(', ') || '–'}`);
+    const B = (S.locs.boxes = S.locs.boxes || {});
+    for (const c of m.clear) { B[c.box] = { parts: '', name: '', note: '' }; delete S.locs.labels[c.box]; }
+    B[m.into.box] = { parts: m.into.parts, name: m.into.name, note: m.into.note };
+    if (m.into.name) S.locs.labels[m.into.box] = m.into.name;
+    const gone = new Set(m.clear.map(c => c.box));
+    for (const k in S.locs.map) { S.locs.map[k] = S.locs.map[k].filter(b => !gone.has(b)); if (!S.locs.map[k].length) delete S.locs.map[k]; }
+    for (const p of splitParts(m.into.parts)) { (S.locs.map[p] ??= []); if (!S.locs.map[p].includes(m.into.box)) { S.locs.map[p].push(m.into.box); S.locs.map[p].sort(boxSort); } }
+    save('locs');
+    toast(`Zusammengeführt in Kästchen ${m.into.box}`);
+    saveBusy = null; save('scan');
+    if (route().id === it.id) location.hash = '#scan'; else render();
+    return;
+  } catch (e) {
+    const hint = e.unknown ? 'Unklar, ob gespeichert wurde. Nochmal speichern ist sicher.' : e.step === 'konflikt' ? 'Ein beteiligtes Kästchen wurde inzwischen geändert. Kästchen neu laden und Zusammenführung neu anlegen.' : /Unbekannte Aktion/.test(e.message) ? 'Das Skript in der Tabelle ist noch die alte Version – bitte aktualisieren.' : '';
+    it.err = { step: e.step || 'speichern', msg: e.message, at: new Date().toISOString(), hint };
+    logIt(it, `Fehler bei Zusammenführung (${it.err.step}): ${e.message}`, 'err');
+  }
+  saveBusy = null; save('scan'); render();
+}
+
 async function saveItem(it, force) {
   if (!navigator.onLine) { toast('Speichern geht nur mit Internet'); return; }
+  if (it.merge) return saveMerge(it);
   const c = boxCheck(it.box, it.id);
   const expect = force ? it.err.current.parts : (it.expect ?? (c.cur ? c.cur.parts : ''));
   const issues = [...c.w, ...partCheck(it, it.parts)];
@@ -239,6 +326,8 @@ async function saveItem(it, force) {
     if (it.name) S.locs.labels[it.box] = it.name;
     save('locs');
     toast(`Kästchen ${it.box} gespeichert`);
+    saveBusy = null; save('scan');
+    if (route().id === it.id) { location.hash = '#scan'; return; }
   } catch (e) {
     const hint = e.unknown ? 'Unklar, ob gespeichert wurde. Nochmal speichern ist sicher – doppelte Einträge erkennt das Skript.' : e.step === 'konflikt' ? 'Jemand hat das Kästchen inzwischen geändert. Prüfen und ggf. bewusst überschreiben.' : '';
     it.err = { step: e.step || 'speichern', msg: e.message, at: new Date().toISOString(), hint, current: e.data && e.data.current };
@@ -316,7 +405,8 @@ document.addEventListener('click', async ev => {
     for (const x of w) logIt(it, 'Hinweis bestätigt: ' + x);
     save('scan'); render(); return;
   }
-  if (a === 's-edit') { it.status = it.cands ? 'erkannt' : 'aufgenommen'; it.confirmed = null; if (it.err && it.err.step === 'konflikt') it.err = null; logIt(it, 'Bestätigung aufgehoben zum Ändern'); save('scan'); render(); return; }
+  if (a === 's-merge') return askMerge(it);
+  if (a === 's-edit') { it.status = it.cands ? 'erkannt' : 'aufgenommen'; it.confirmed = null; it.merge = null; if (it.err && it.err.step === 'konflikt') it.err = null; logIt(it, 'Bestätigung aufgehoben zum Ändern'); save('scan'); render(); return; }
   if (a === 's-save') return saveItem(it, false);
   if (a === 's-force') return saveItem(it, true);
 });
