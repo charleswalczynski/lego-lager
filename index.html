@@ -157,6 +157,22 @@ img.big{display:block;width:100%;max-height:45vh;object-fit:contain;background:#
 #undo [data-a="undo"]{flex:1;justify-content:flex-start;overflow:hidden;white-space:nowrap}
 #undo .ul{font-weight:500;color:var(--mut);font-size:14px;overflow:hidden;text-overflow:ellipsis}
 #undo [data-a="redo"]{flex:0 0 64px;font-size:20px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.chips button{flex:none;min-height:36px;font-size:14px;padding:0 12px;border-radius:18px}
+.rvgroup{border:2px solid var(--y);border-radius:14px;padding:4px 10px;margin:12px 0}
+.rv{padding:12px 0;border-bottom:1px solid var(--line)}
+.rv.ing:last-child{border-bottom:0}
+.rvh{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.rvimgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.rvimgs figure{margin:0}
+.rvimgs img,.rvph{width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line);display:block}
+.rvph{display:grid;place-items:center;height:auto}
+.rvimgs figcaption{font-size:12px;color:var(--mut);margin-top:3px;text-align:center}
+.rvbtn{display:grid;grid-template-columns:1fr 1fr 56px;gap:8px;margin-top:8px}
+.rvbtn button{min-height:52px}
+.rvnote{margin-top:8px}
+body[data-v=review] main{max-width:1180px}
+@media(min-width:760px){.rvgroup{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:0 18px}.rvgroup .rv{border-bottom:0}}
 .ruler{display:grid;grid-template-columns:118px 1fr;gap:14px;height:calc(100dvh - env(safe-area-inset-top) - 44px - var(--tb) - env(safe-area-inset-bottom));margin:-10px -16px -40px;overflow:hidden}
 .rscale{position:relative;border-right:2px solid var(--ink);overflow:hidden}
 .tk{position:absolute;right:0;border-top:2px solid var(--ink);width:56px}
@@ -189,8 +205,9 @@ img.big{display:block;width:100%;max-height:45vh;object-fit:contain;background:#
 <nav class="tabbar" aria-label="Bereiche"><a href="#sets" id="t-sets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>Sets</a><a href="#box" id="t-box"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Kästchen</a><a href="#scan" id="t-scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Erfassen<span class="badge" id="b-scan"></span></a><a href="#shop" id="t-shop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.5 11h10L20 7H7"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>Einkauf</a><a href="#settings" id="t-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>Mehr</a></nav>
 <div id="undo" hidden><button data-a="undo" aria-label="Rückgängig">↶ <span class="ul"></span></button><button data-a="redo" aria-label="Wiederholen">↷</button></div>
 <div id="toast" role="status"></div>
-<script src="scan.js?v=3.7"></script>
-<script src="backup.js?v=3.7"></script>
-<script src="app.js?v=3.7"></script>
+<script src="scan.js?v=3.8"></script>
+<script src="backup.js?v=3.8"></script>
+<script src="review.js?v=3.8"></script>
+<script src="app.js?v=3.8"></script>
 </body>
 </html>

@@ -15,7 +15,9 @@ window.fetch = async (u, o) => {
   if (String(u).startsWith('https://script.google.com/')) {
     const p = JSON.parse(o.body); window.__calls.push(p.action + ':' + (p.box || (p.into && p.into.box) || p.label || ''));
     const R = x => new Response(JSON.stringify(x));
-    if (p.action === 'ping') return R({ ok: true, version: 4, spreadsheet: 'Test', filled: 2 });
+    if (p.action === 'ping') return R({ ok: true, version: 5, spreadsheet: 'Test', filled: 2 });
+    if (p.action === 'photos') return R({ ok: true, files: [{ id: 'p57', name: '57.JPG', size: 1, updated: '2026-01-01' }, { id: 'p123', name: '123.jpg', size: 1, updated: '2026-01-01' }, { id: 'p123b', name: '123_alt_x.jpg', size: 1, updated: '2026-01-02' }] });
+    if (p.action === 'photo') { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20); return R({ ok: true, id: p.id, name: p.id + '.jpg', mime: 'image/jpeg', data: c.toDataURL('image/jpeg').split(',')[1] }); }
     if (p.action === 'read') return R({ ok: true, rows: [['57', '4623', 'Platte 1x2 mit Arm', ''], ['147', '3001', 'Stein 2x4', ''], ['62', '', '', ''], ['70', '', '', '']] });
     if (p.action === 'write') return R({ ok: true, row: +p.box + 2, written: { box: p.box, parts: p.parts, name: p.name, note: p.note } });
     if (p.action === 'merge') return R({ ok: true, row: 59, written: { box: p.into.box, parts: p.into.parts, name: p.into.name, note: p.into.note }, cleared: p.clear.map(c => c.box) });
@@ -23,6 +25,7 @@ window.fetch = async (u, o) => {
     if (p.action === 'backups') return R({ ok: true, list: window.__drive.map(f => ({ id: f.id, name: f.name, size: f.data.length, date: f.date })).reverse() });
     if (p.action === 'restore') { const f = window.__drive.find(x => x.id === p.id); return R({ ok: true, name: f.name, data: f.data, sha: await sha(f.data) }); }
   }
+  if (String(u).includes('/lego/parts/?part_nums=')) { const nums = decodeURIComponent(new URL(u).searchParams.get('part_nums')).split(','); return new Response(JSON.stringify({ results: nums.map(n => ({ part_num: n, part_img_url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' })) })); }
   if (String(u).includes('rebrickable') || String(u).includes('brickognize')) return new Response('{}', { status: 200 });
   return of(u, o);
 };
@@ -116,12 +119,25 @@ async def main():
         ex = await ev("""() => locate({ part: '10247', bl: [] })""")
         check('Exakte Nummer ohne Varianten-Hinweis', not ex.get('fuzzy'), ex)
 
+        # Prüfen: Vorbereiten, Verdacht, falsch markieren, übernehmen
+        await ev("""() => { S.settings.key = 'k'; S.locs.boxes['123'] = { parts: '3068', name: 'Fliese 2x2', note: '' }; S.locs.boxes['429'] = { parts: '3068b', name: 'Tile 2x2', note: '' }; }""")
+        await go('#review'); await W(200)
+        await pg.click('[data-a="v-prep"]'); await W(2500)
+        check('Prüfen vorbereitet (Fotos + Referenzen)', await ev("S.review.prepared && S.review.prepared.photos === 3 && !!S.review.refs['3068']"), await ev('S.review.prepared'))
+        txt = await pg.inner_text('main')
+        check('Verdacht 123/429 gruppiert', '429' in txt and '123' in txt and 'Verdacht' in txt, txt[:300])
+        check('Hauptfoto bevorzugt <Nr>.jpg', await ev("rvMain('123').id === 'p123'"))
+        await pg.click('[data-a="v-bad"][data-b="123"]'); await W(150)
+        await pg.fill('.rvnote[data-b="123"]', 'hat Noppen unten'); await W(100)
+        await pg.click('[data-a="v-sync"]'); await W(150); await pg.click('.modal [data-m="1"]'); await W(600)
+        check('Prüfergebnis als Notiz übernommen', await ev("S.locs.boxes['123'].note === 'Prüfung: falsch – hat Noppen unten' && !!S.review.res['123'].synced && window.__calls.includes('write:123')"), await ev("S.locs.boxes['123']"))
+
         # Lineal
         await go('#ruler'); await W(150); await pg.click('[data-a="r-cal"]'); await pg.click('[data-a="r-plus2"]'); await pg.click('[data-a="r-cal"]'); await W(100)
         check('Lineal kalibrieren', await ev('S.settings.pxmm > 6'))
 
         # Alle Ansichten rendern fehlerfrei
-        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler']:
+        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review']:
             await go(h); await W(120)
         check('Keine JavaScript-Fehler', not errs, errs[:3])
         await b.close()

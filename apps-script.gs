@@ -11,7 +11,7 @@ const SHEET = 'Kästchen';
 const LOG_SHEET = 'Protokoll';
 const PHOTO_FOLDER = 'Lego-Lager Fotos';
 const BACKUP_FOLDER = 'Lego-Lager Sicherungen';
-const SCRIPT_VERSION = 4;
+const SCRIPT_VERSION = 5;
 
 function doGet(e) { return handle_(e && e.parameter ? e.parameter : {}); }
 function doPost(e) {
@@ -23,6 +23,9 @@ function doPost(e) {
 
 function handle_(p) {
   if (!p || p.token !== TOKEN) return out_({ ok: false, step: 'schluessel', error: 'Falscher oder fehlender Schlüssel.' });
+  // Reine Leseaktionen brauchen keine Sperre (Fotos werden parallel geladen)
+  if (p.action === 'photos') return photos_();
+  if (p.action === 'photo') return photo_(p);
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return out_({ ok: false, step: 'sperre', error: 'Tabelle ist gerade belegt. Bitte gleich nochmal.' });
   try {
@@ -132,6 +135,29 @@ function merge_(ss, sh, data, p) {
   clear.forEach((c, k) => log_(ss, [new Date(), p.client || '', c.box, c.idx + 1, before.clear[k].parts, before.clear[k].name, before.clear[k].note, '', '', '', 'Zusammenführung: geleert, Inhalt nach ' + into.box + ' – ' + tag, '']));
   if (!ok) return out_({ ok: false, step: 'gegenpruefung', error: 'Nach dem Schreiben stimmt die Tabelle nicht.', written: wi, cleared: wc });
   return out_({ ok: true, already: already, row: into.idx + 1, written: wi, cleared: wc.map(w => w.box), photo: photo });
+}
+
+/** Alle Fotos aus „Lego-Lager Fotos“ (auch gleichnamige Ordner und Unterordner) auflisten. */
+function photos_() {
+  const files = [], seen = {}, folders = [];
+  const id = PropertiesService.getScriptProperties().getProperty('photoFolder');
+  if (id) { try { folders.push(DriveApp.getFolderById(id)); } catch (e) {} }
+  const it = DriveApp.getFoldersByName(PHOTO_FOLDER); while (it.hasNext()) folders.push(it.next());
+  const walk = (fo, depth) => {
+    if (!fo || seen['F' + fo.getId()] || fo.isTrashed() || depth > 3) return; seen['F' + fo.getId()] = 1;
+    const fi = fo.getFiles();
+    while (fi.hasNext()) { const f = fi.next(); if (f.isTrashed() || seen[f.getId()]) continue; seen[f.getId()] = 1; if (!/^image\//.test(f.getMimeType())) continue;
+      files.push({ id: f.getId(), name: f.getName(), size: f.getSize(), updated: f.getLastUpdated().toISOString() }); }
+    const sub = fo.getFolders(); while (sub.hasNext()) walk(sub.next(), depth + 1);
+  };
+  folders.forEach(f => walk(f, 0));
+  return out_({ ok: true, files: files });
+}
+function photo_(p) {
+  let f;
+  try { f = DriveApp.getFileById(String(p.id || '')); } catch (e) { return out_({ ok: false, step: 'laden', error: 'Foto nicht gefunden.' }); }
+  const b = f.getBlob();
+  return out_({ ok: true, id: f.getId(), name: f.getName(), mime: b.getContentType(), data: Utilities.base64Encode(b.getBytes()) });
 }
 
 function savePhoto_(box, b64, onlyIfMissing) {

@@ -16,7 +16,7 @@ const call = p => doPost({ postData: { contents: JSON.stringify({ token: 'T', ..
 
 reset();
 assert.strictEqual(call({ action: 'ping', token: 'falsch' }).ok, false, 'falscher Schlüssel muss scheitern');
-assert.strictEqual(call({ action: 'ping' }).version >= 4, true, 'Skriptversion');
+assert.strictEqual(call({ action: 'ping' }).version >= 5, true, 'Skriptversion');
 // Schreiben in freies Kästchen
 let r = call({ action: 'write', box: '62', parts: '3040', name: 'Schräge', note: '', expect: '' });
 assert.ok(r.ok && rows[3][1] === '3040', 'write');
@@ -37,4 +37,15 @@ reset();
 r = call({ action: 'merge', into: { box: '62', parts: '4623', name: 'P', note: '', expect: '' }, clear: [{ box: '57', expect: 'falsch' }] });
 assert.strictEqual(r.step, 'konflikt'); assert.strictEqual(rows[3][1], '', 'merge Konflikt ändert nichts');
 assert.strictEqual(call({ action: 'merge', into: { box: '999', parts: '1' }, clear: [] }).ok, false, 'unbekanntes Kästchen');
+// Fotos auflisten (inkl. Unterordner) und laden
+const mkFile = (id, name, mime) => ({ getId: () => id, getName: () => name, getMimeType: () => mime, isTrashed: () => false, getSize: () => 10, getLastUpdated: () => new Date(0), getBlob: () => ({ getContentType: () => mime, getBytes: () => [1, 2, 3] }) });
+const iter = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; };
+const sub = { getId: () => 'S', isTrashed: () => false, getFiles: () => iter([mkFile('3', '57.JPG', 'image/jpeg')]), getFolders: () => iter([]) };
+const top = { getId: () => 'F', isTrashed: () => false, getFiles: () => iter([mkFile('1', '123.jpg', 'image/jpeg'), mkFile('2', 'notiz.txt', 'text/plain')]), getFolders: () => iter([sub]) };
+global.PropertiesService = { getScriptProperties: () => ({ getProperty: () => 'F' }) };
+global.DriveApp = { getFolderById: () => top, getFoldersByName: () => iter([top]), getFileById: id => mkFile(id, 'x.jpg', 'image/jpeg') };
+global.Utilities.base64Encode = b => Buffer.from(b).toString('base64');
+r = call({ action: 'photos' });
+assert.deepStrictEqual(r.files.map(f => f.name).sort(), ['123.jpg', '57.JPG'], 'Fotoliste mit Unterordner, ohne Nicht-Bilder');
+assert.strictEqual(call({ action: 'photo', id: '1' }).data, 'AQID', 'Foto laden');
 console.log('Skript-Tests: alle bestanden');

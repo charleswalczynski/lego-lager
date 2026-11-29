@@ -31,6 +31,7 @@ function vBoxes() {
   const need = boxNeeds(only), top = Object.entries(need).sort((a, b) => b[1].n - a[1].n).slice(0, 40);
   const rec = (S.meta.recent || []).slice(0, 8);
   let h = `<div class="row2"><input id="boxgo" inputmode="numeric" pattern="[0-9]*" placeholder="Kästchen-Nr." autocomplete="off" aria-label="Kästchennummer" style="font-size:22px;font-weight:700;text-align:center"><button class="pri" data-a="boxgo" style="flex:0 0 110px">Öffnen</button></div>`;
+  h += `<div class="row2" style="margin:2px 0 0"><a class="btn" href="#review">Kästchen prüfen (Foto ↔ Teilenummer)</a></div>`;
   h += `<h3 class="sec">Plätze</h3><div class="slots">${SLOTS.map(p => {
     const s = S.sets[S.slots[p]];
     if (!s) return `<a class="slot free" href="#slot/${p}"><b>${p}</b><span>frei</span></a>`;
@@ -161,7 +162,7 @@ function backupBar() {
 }
 
 /* Skriptversion prüfen (einmal täglich, still) */
-const SCRIPT_NEEDED = 4;
+const SCRIPT_NEEDED = 5;
 async function checkScript(force) {
   if (!navigator.onLine || !S.settings.scriptUrl || !S.settings.token) return;
   const m = S.meta.script;
@@ -196,7 +197,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setTimeout(autoBackup, 8000);
 
 async function doBackup(label, silent) {
-  const data = JSON.stringify({ app: 'lego-lager', v: 2, at: new Date().toISOString(), version: VERSION, settings: { sheetId: S.settings.sheetId, label: S.settings.label }, sets: S.sets, slots: S.slots });
+  const data = JSON.stringify({ app: 'lego-lager', v: 2, at: new Date().toISOString(), version: VERSION, settings: { sheetId: S.settings.sheetId, label: S.settings.label }, sets: S.sets, slots: S.slots, review: { res: (S.review || {}).res || {} } });
   const sha = await sha256(data), sm = summary(S.sets), changes = S.meta.changes || 0;
   const r = await gs({ action: 'backup', client: 'app', data, sha, label });
   if (r.sha !== sha) throw Object.assign(new Error('Gegenprüfung der Sicherung fehlgeschlagen'), { step: 'gegenpruefung' });
@@ -248,6 +249,7 @@ document.addEventListener('click', async ev => {
     catch (e) { o.innerHTML = `<div class="errbox">Aktueller Stand konnte nicht gesichert werden (${esc(e.message)}). Wiederherstellung abgebrochen – nichts geändert.</div>`; return; }
     S.sets = j.sets; S.damaged = 0; assignBags(); save('sets');
     if (j.slots) { S.slots = j.slots; save('slots'); }
+    if (j.review && j.review.res) { S.review = { ...(S.review || {}), res: j.review.res }; save('review'); }
     S.meta.changes = 0; S.meta.lastBackup = { at: j.at, name: r.name, restored: new Date().toISOString(), ...then }; save('meta');
     toast('Wiederhergestellt – jetzt noch „Bilder offline laden“'); render();
   }
