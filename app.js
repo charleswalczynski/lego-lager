@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.3';
+const VERSION = '3.4';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -31,7 +31,7 @@ const idb = (() => {
   return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) };
 })();
 
-const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, meta: { changes: 0, changedAt: null, lastBackup: null } };
+const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, slots: {}, meta: { changes: 0, changedAt: null, lastBackup: null } };
 const saveT = {};
 function save(k) {
   if (k === 'sets') { S.meta.changes = (S.meta.changes || 0) + 1; S.meta.changedAt = new Date().toISOString(); save('meta'); }
@@ -224,6 +224,7 @@ function route() {
   if (h.startsWith('box/')) return { v: 'box', id: h.slice(4) };
   if (h === 'box') return { v: 'boxes' };
   if (h === 'ruler') return { v: 'ruler' };
+  if (h.startsWith('slot/')) return { v: 'slot', id: h.slice(5) };
   if (h === 'scan') return { v: 'scan' };
   if (h === 'print') return { v: 'print' };
   if (h === 'shop' || h === 'settings') return { v: h };
@@ -231,15 +232,15 @@ function route() {
 }
 function render() {
   const r = route();
-  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
+  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
   for (const t of ['sets', 'box', 'scan', 'shop', 'settings']) { const e = $('#t-' + t); e.classList.toggle('on', tab === t); e.toggleAttribute('aria-current', tab === t); }
   $('#b-scan').textContent = Object.values(S.scan.items).filter(i => i.status !== 'gespeichert').length || '';
   const n = Object.keys(S.sets).length, set = r.v === 'set' ? S.sets[r.id] : null, it = r.v === 'scanitem' ? S.scan.items[r.id] : null;
-  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') ? lastFrom : '#box', scanitem: '#scan', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
+  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') ? lastFrom : '#box', scanitem: '#scan', slot: '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
   const bk = $('#back'); bk.hidden = !back; if (back) bk.href = back;
   $('#title').textContent = {
     sets: n ? `Sets (${n})` : 'Sets', set: set ? (set.bag ? 'Beutel ' + set.bag : set.num) : 'Set', box: 'Kästchen ' + r.id, boxes: 'Kästchen',
-    scan: 'Erfassen', scanitem: it ? 'Kästchen ' + it.box : 'Erfassen', shop: 'Einkauf', settings: 'Mehr', print: 'Etiketten', ruler: 'Lineal'
+    scan: 'Erfassen', scanitem: it ? 'Kästchen ' + it.box : 'Erfassen', shop: 'Einkauf', settings: 'Mehr', print: 'Etiketten', ruler: 'Lineal', slot: 'Platz ' + r.id
   }[r.v];
   const m = $('#main');
   if (r.v === 'settings') m.innerHTML = vSettings();
@@ -249,6 +250,7 @@ function render() {
   else if (r.v === 'box') m.innerHTML = vBox(r.id);
   else if (r.v === 'boxes') m.innerHTML = vBoxes();
   else if (r.v === 'ruler') m.innerHTML = vRuler();
+  else if (r.v === 'slot') m.innerHTML = /^P\d+$/.test(r.id) ? vSlot(r.id) : '<p class="empty">Platz nicht gefunden.</p>';
   else if (r.v === 'print') m.innerHTML = vPrint(r.id);
   else if (r.v === 'set') m.innerHTML = set ? vSet(set) : '<p class="empty">Set nicht gefunden.</p>';
   else m.innerHTML = vSets();
@@ -299,7 +301,9 @@ function vSet(s) {
   });
   const keys = [...groups.keys()].sort((a, b) => a.startsWith('~') - b.startsWith('~') || boxSort(a, b));
   const nDone = s.items.filter(i => i.done).length;
-  let h = `<div class="seth"><span class="bagbig">${esc(s.bag || '–')}</span><div><h2>${esc(s.name)}</h2><div class="mut" style="font-size:13px">${esc(s.num)}${s.year ? ' · ' + esc(s.year) : ''} · ${esc(st)}</div></div></div>
+  const sp = slotOf(s.num);
+  let h = `<div class="seth"><span class="bagbig">${esc(s.bag || '–')}</span><div><h2>${esc(s.name)}</h2><div class="mut" style="font-size:13px">${esc(s.num)}${s.year ? ' · ' + esc(s.year) : ''} · ${esc(st)}${sp ? ` · <a href="#slot/${sp}">auf ${sp}</a>` : ''}</div></div></div>
+  ${!sp && !s.bagged ? `<div class="row2" style="margin:6px 0 0"><button data-a="p-auto" data-s="${esc(s.num)}" style="min-height:36px">Auf freien Platz legen</button></div>` : ''}
   <div class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></div>
   <div class="seg"><span class="mut">${fmt(g)} von ${fmt(t)} Teilen</span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
   let shown = 0;
@@ -467,7 +471,7 @@ document.addEventListener('click', async ev => {
   if (r.v === 'set' || (r.v === 'box' && el.dataset.s)) {
     const s = r.v === 'set' ? S.sets[r.id] : S.sets[el.dataset.s]; if (!s) return;
     if (r.v === 'box' && !['inc', 'dec', 'done'].includes(a)) return;
-    if (a === 'bag' || a === 'unbag') { s.bagged = a === 'bag'; save('sets'); render(); return; }
+    if (a === 'bag' || a === 'unbag') { s.bagged = a === 'bag'; save('sets'); const sp = s.bagged && slotOf(s.num); if (sp) { delete S.slots[sp]; save('slots'); toast(`${sp} ist wieder frei`); } render(); return; }
     if (a === 'del') { if (armed !== 'del') { armed = 'del'; render(); return; } delete S.sets[s.num]; armed = null; save('sets'); location.hash = '#sets'; toast('Set gelöscht'); return; }
     const it = s.items[+el.dataset.i]; if (!it) return;
     if (a === 'inc') { if (it.done) return; it.found = Math.min(it.qty, it.found + 1); if (it.found >= it.qty) it.done = true; }
@@ -534,7 +538,7 @@ addEventListener('online', net); addEventListener('offline', net);
 (async () => {
   net();
   try {
-    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
+    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta', 'slots']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
   } catch (e) { toast('Gerätespeicher nicht verfügbar'); }
   const bad = Object.values(S.sets || {}).filter(s => !s || !Array.isArray(s.items) || s.items.some(i => !i || typeof i.qty !== 'number' || typeof i.found !== 'number'));
   if (bad.length) { S.damaged = bad.length; } else { const n = assignBags(); if (n) toast(n + ' Sets haben Beutelnummern bekommen'); }

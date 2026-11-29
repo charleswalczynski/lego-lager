@@ -7,10 +7,16 @@
 let lastFrom = '';
 addEventListener('hashchange', e => { try { lastFrom = new URL(e.oldURL).hash; } catch (x) { lastFrom = ''; } });
 
-function boxNeeds() {
+/* ---------- Plätze P1–P12: Sammelkästchen vor dir, je ein Set ---------- */
+const SLOTS = Array.from({ length: 12 }, (_, i) => 'P' + (i + 1));
+const slotOf = num => SLOTS.find(p => S.slots[p] === num) || null;
+const activeSlots = () => SLOTS.filter(p => S.slots[p] && S.sets[S.slots[p]]);
+const slotSort = (a, b) => +a.slice(1) - +b.slice(1);
+
+function boxNeeds(onlySlots) {
   const need = {};
   for (const s of Object.values(S.sets)) {
-    if (s.bagged) continue;
+    if (s.bagged || (onlySlots && !slotOf(s.num))) continue;
     for (const it of s.items) {
       if (it.done || it.found >= it.qty) continue;
       for (const b of locate(it).boxes) { const n = (need[b] ??= { n: 0, sets: new Set() }); n.n += it.qty - it.found; n.sets.add(s.num); }
@@ -19,14 +25,36 @@ function boxNeeds() {
   return need;
 }
 
+let allSetsInBoxes = false;
 function vBoxes() {
-  const need = boxNeeds(), top = Object.entries(need).sort((a, b) => b[1].n - a[1].n).slice(0, 40);
+  const act = activeSlots(), only = act.length && !allSetsInBoxes;
+  const need = boxNeeds(only), top = Object.entries(need).sort((a, b) => b[1].n - a[1].n).slice(0, 40);
   const rec = (S.meta.recent || []).slice(0, 8);
   let h = `<div class="row2"><input id="boxgo" inputmode="numeric" pattern="[0-9]*" placeholder="Kästchen-Nr." autocomplete="off" aria-label="Kästchennummer" style="font-size:22px;font-weight:700;text-align:center"><button class="pri" data-a="boxgo" style="flex:0 0 110px">Öffnen</button></div>`;
+  h += `<h3 class="sec">Plätze</h3><div class="slots">${SLOTS.map(p => {
+    const s = S.sets[S.slots[p]];
+    if (!s) return `<a class="slot free" href="#slot/${p}"><b>${p}</b><span>frei</span></a>`;
+    const t = tot(s), g = fnd(s);
+    return `<a class="slot" href="#slot/${p}"><b>${p}</b><span class="bagno">${esc(s.bag || '–')}</span><span class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></span></a>`;
+  }).join('')}</div>`;
   if (rec.length) h += `<h3 class="sec">Zuletzt geöffnet</h3><div class="recent">${rec.map(b => `<a class="nr" href="#box/${esc(b)}">${esc(b)}</a>`).join('')}</div>`;
-  h += '<h3 class="sec">Am meisten gesucht</h3>';
-  if (!top.length) return h + '<p class="empty">Gerade braucht kein offenes Set etwas aus einem Kästchen.</p>';
+  h += `<div class="seg" style="margin-top:22px"><h3 class="sec" style="margin:0">Am meisten gesucht${only ? ' · Plätze' : ''}</h3>${act.length ? `<button class="link" data-a="p-all">${only ? 'alle Sets' : 'nur Plätze'}</button>` : ''}</div>`;
+  if (!top.length) return h + `<p class="empty">${only ? 'Die Sets auf den Plätzen brauchen aus keinem Kästchen mehr etwas.' : 'Gerade braucht kein offenes Set etwas aus einem Kästchen.'}</p>`;
   return h + top.map(([b, x]) => `<a class="brow" href="#box/${esc(b)}"><span class="nr">${esc(b)}</span><span class="nm">${esc(S.locs.labels[b] || (S.locs.boxes && S.locs.boxes[b] && S.locs.boxes[b].parts) || '')}</span><span class="cnt">${fmt(x.n)} Teile<small>${fmt(x.sets.size)} ${x.sets.size === 1 ? 'Set' : 'Sets'}</small></span></a>`).join('');
+}
+
+function vSlot(p) {
+  const cur = S.sets[S.slots[p]];
+  let h = '';
+  if (cur) {
+    const t = tot(cur), g = fnd(cur);
+    h += `<div class="seth"><span class="slotbig">${esc(p)}</span><div><h2>${esc(cur.name)}</h2><div class="mut" style="font-size:13px"><span class="bagno">${esc(cur.bag || '–')}</span> ${fmt(g)} von ${fmt(t)} Teilen</div></div></div>
+      <div class="row2"><a class="btn" href="#set/${encodeURIComponent(cur.num)}">Set öffnen</a><button data-a="p-free" data-p="${p}">Platz freigeben</button></div>
+      <h3 class="sec">Anderes Set auf ${esc(p)} legen</h3>`;
+  } else h += `<p class="mut">Welches Set kommt auf ${esc(p)}?</p>`;
+  const list = Object.values(S.sets).filter(s => !s.bagged && !slotOf(s.num)).sort((a, b) => bagNo(a.bag) - bagNo(b.bag));
+  if (!list.length) return h + '<p class="empty">Alle offenen Sets liegen schon auf einem Platz.</p>';
+  return h + list.map(s => { const t = tot(s), g = fnd(s); return `<button class="cand" style="flex-direction:row;align-items:center;gap:10px;width:100%;margin:4px 0" data-a="p-set" data-p="${p}" data-s="${esc(s.num)}"><span class="bagno" style="font-size:15px">${esc(s.bag || '–')}</span><span class="nm" style="flex:1">${esc(s.name)}</span><span class="mut" style="font-size:13px">${t ? Math.round(g / t * 100) : 0} %</span></button>`; }).join('');
 }
 
 function vBox(box) {
@@ -36,29 +64,56 @@ function vBox(box) {
   const rows = [];
   for (const s of Object.values(S.sets)) {
     if (s.bagged) continue;
-    s.items.forEach((it, i) => { const L = locate(it); if (L.boxes.includes(box)) rows.push({ s, it, i, L }); });
+    s.items.forEach((it, i) => { const L = locate(it); if (L.boxes.includes(box)) rows.push({ s, it, i, L, p: slotOf(s.num) }); });
   }
-  const open = rows.filter(x => !x.it.done), need = open.reduce((a, x) => a + Math.max(0, x.it.qty - x.it.found), 0);
-  const nDone = rows.length - open.length;
+  const act = activeSlots().length;
+  const onP = rows.filter(x => !act || x.p), offP = act ? rows.filter(x => !x.p) : [];
+  const open = onP.filter(x => !x.it.done), need = open.reduce((a, x) => a + Math.max(0, x.it.qty - x.it.found), 0);
+  const nDone = onP.length - open.length;
   const parts = new Set(rows.map(x => x.it.part));
   const pic = rows.find(x => x.it.img);
-  const shown = rows.filter(x => !hideDone || !x.it.done)
-    .sort((a, b) => a.it.color.localeCompare(b.it.color) || a.it.part.localeCompare(b.it.part) || bagNo(a.s.bag) - bagNo(b.s.bag));
+  const sorter = (a, b) => a.it.color.localeCompare(b.it.color) || (a.p && b.p ? slotSort(a.p, b.p) : bagNo(a.s.bag) - bagNo(b.s.bag)) || a.it.part.localeCompare(b.it.part);
   let h = `<div class="seth">${pic ? img(pic.it.img) : ''}<div><h2>${esc(info && info.name || S.locs.labels[box] || 'Kästchen ' + box)}</h2><div class="mut" style="font-size:13px">${info && info.parts ? esc(info.parts) : 'nicht in der Tabelle belegt'}</div></div></div>
-    <div class="seg"><span><b>${fmt(need)} Teile</b> <span class="mut">für ${fmt(new Set(open.map(x => x.s.num)).size)} Sets</span></span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
-  if (!shown.length) return h + `<p class="empty">${rows.length ? 'Aus diesem Kästchen ist alles verteilt.' : 'Kein offenes Set braucht etwas aus diesem Kästchen.'}</p>`;
-  let lastColor = null;
-  for (const { s, it, i, L } of shown) {
-    if (it.color !== lastColor) { lastColor = it.color; h += `<div class="gh"><span class="sw big" style="background:#${esc(it.rgb)}"></span><b>${cnLong(it.color)}</b></div>`; }
+    <div class="seg"><span><b>${fmt(need)} Teile</b> <span class="mut">für ${fmt(new Set(open.map(x => x.s.num)).size)} ${act ? 'Plätze' : 'Sets'}</span></span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
+  const rowHTML = ({ s, it, i, L, p }) => {
     const extra = [];
     if (parts.size > 1) extra.push(esc(it.part));
     if (L.boxes.length > 1) extra.push('auch ' + L.boxes.filter(b => b !== box).map(esc).join(', '));
     if (L.fuzzy) extra.push('Variante prüfen');
-    h += `<div class="it ${it.done ? 'done' : ''}"><div class="tap" data-a="inc" data-s="${esc(s.num)}" data-i="${i}"><span class="bagbig">${esc(s.bag || '–')}</span><div><div class="q">${it.found}<small> / ${it.qty}</small></div><div class="nm mut">${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}</div></div></div>
+    const left = p ? `<span class="slotbig">${esc(p)}</span>` : `<span class="bagbig">${esc(s.bag || '–')}</span>`;
+    return `<div class="it ${it.done ? 'done' : ''}"><div class="tap" data-a="inc" data-s="${esc(s.num)}" data-i="${i}">${left}<div><div class="q">${it.found}<small> / ${it.qty}</small></div><div class="nm mut">${p ? `<b>${esc(s.bag || '')}</b> · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}</div></div></div>
       <div class="side"><button data-a="dec" data-s="${esc(s.num)}" data-i="${i}" aria-label="ein Stück weniger">−1</button><button class="fz" data-a="done" data-s="${esc(s.num)}" data-i="${i}" aria-label="${it.done ? 'Wieder öffnen' : 'Als fertig markieren'}">${it.done ? '↺' : '✓'}</button></div></div>`;
-  }
+  };
+  const group = list => { let out = '', last = null; for (const x of list) { if (x.it.color !== last) { last = x.it.color; out += `<div class="gh"><span class="sw big" style="background:#${esc(x.it.rgb)}"></span><b>${cnLong(x.it.color)}</b></div>`; } out += rowHTML(x); } return out; };
+  const shown = onP.filter(x => !hideDone || !x.it.done).sort(sorter);
+  if (!shown.length) h += `<p class="empty">${onP.length ? 'Für die Plätze ist aus diesem Kästchen alles verteilt.' : act ? 'Kein Set auf den Plätzen braucht etwas aus diesem Kästchen.' : 'Kein offenes Set braucht etwas aus diesem Kästchen.'}</p>`;
+  h += group(shown);
+  const offOpen = offP.filter(x => !x.it.done);
+  if (offOpen.length) h += `<details><summary>Andere Sets ohne Platz (${new Set(offOpen.map(x => x.s.num)).size})</summary>${group(offOpen.sort(sorter))}</details>`;
   return h;
 }
+
+document.addEventListener('click', async ev => {
+  const el = ev.target.closest('[data-a^="p-"]'); if (!el) return;
+  const a = el.dataset.a, p = el.dataset.p;
+  if (a === 'p-all') { allSetsInBoxes = !allSetsInBoxes; render(); return; }
+  if (a === 'p-free') {
+    const s = S.sets[S.slots[p]];
+    if (!await ask(`<h3>${esc(p)} freigeben?</h3><p>Vorher den Inhalt von ${esc(p)} in den Beutel <b>${esc(s ? s.bag : '')}</b> kippen.</p>`, 'Gekippt – freigeben')) return;
+    delete S.slots[p]; save('slots'); toast(`${p} ist frei`); render(); return;
+  }
+  if (a === 'p-set') {
+    const s = S.sets[el.dataset.s]; if (!s) return;
+    const old = S.sets[S.slots[p]];
+    if (old && !await ask(`<h3>${esc(p)} umstellen?</h3><p>Erst den Inhalt von ${esc(p)} in den Beutel <b>${esc(old.bag || '')}</b> (${esc(old.name)}) kippen.</p><p>Danach liegt dort <b>${esc(s.bag || '')}</b> ${esc(s.name)}.</p>`, 'Gekippt – umstellen')) return;
+    S.slots[p] = s.num; save('slots'); toast(`${s.bag || s.num} liegt auf ${p}`); location.hash = '#box'; return;
+  }
+  if (a === 'p-auto') {
+    const s = S.sets[el.dataset.s], free = SLOTS.find(x => !S.sets[S.slots[x]]);
+    if (!s) return; if (!free) { toast('Alle 12 Plätze sind belegt'); return; }
+    S.slots[free] = s.num; save('slots'); toast(`${s.bag || s.num} liegt auf ${free}`); render(); return;
+  }
+});
 
 /* ---------- Lineal (1 L = 1 Noppe = 8 mm), einmal am Gerät kalibrieren ---------- */
 let rulerCal = false;
@@ -126,7 +181,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setTimeout(autoBackup, 8000);
 
 async function doBackup(label, silent) {
-  const data = JSON.stringify({ app: 'lego-lager', v: 2, at: new Date().toISOString(), version: VERSION, settings: { sheetId: S.settings.sheetId, label: S.settings.label }, sets: S.sets });
+  const data = JSON.stringify({ app: 'lego-lager', v: 2, at: new Date().toISOString(), version: VERSION, settings: { sheetId: S.settings.sheetId, label: S.settings.label }, sets: S.sets, slots: S.slots });
   const sha = await sha256(data), sm = summary(S.sets), changes = S.meta.changes || 0;
   const r = await gs({ action: 'backup', client: 'app', data, sha, label });
   if (r.sha !== sha) throw Object.assign(new Error('Gegenprüfung der Sicherung fehlgeschlagen'), { step: 'gegenpruefung' });
@@ -177,6 +232,7 @@ document.addEventListener('click', async ev => {
     try { if (Object.keys(S.sets).length) await doBackup('vor-Wiederherstellung', true); }
     catch (e) { o.innerHTML = `<div class="errbox">Aktueller Stand konnte nicht gesichert werden (${esc(e.message)}). Wiederherstellung abgebrochen – nichts geändert.</div>`; return; }
     S.sets = j.sets; S.damaged = 0; assignBags(); save('sets');
+    if (j.slots) { S.slots = j.slots; save('slots'); }
     S.meta.changes = 0; S.meta.lastBackup = { at: j.at, name: r.name, restored: new Date().toISOString(), ...then }; save('meta');
     toast('Wiederhergestellt – jetzt noch „Bilder offline laden“'); render();
   }

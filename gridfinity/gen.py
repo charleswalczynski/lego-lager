@@ -41,8 +41,8 @@ def text_cs(s, height):
     sc = height / (y1 - y0)
     return cs.translate([-(x0 + x1) / 2, -(y0 + y1) / 2]).scale([sc, sc]), (x1 - x0) * sc
 
-def bin_(nx, ny, label):
-    H = 7 * U
+def bin_(nx, ny, label, u=None):
+    H = 7 * (u or U)
     W, D = G * nx - 2 * CLR, G * ny - 2 * CLR
     m = Manifold()
     for i in range(nx):
@@ -69,7 +69,7 @@ def bin_(nx, ny, label):
     sup = Manifold.batch_hull([top_strip, wall_strip])
     m += shelf + sup
     # Nummer erhaben auf der Leiste (0.6 mm) -> Farbwechsel ab Höhe H möglich
-    th = 7.0 if ny == 1 else 9.0
+    th = 7.0 if ny == 1 else (11.0 if len(label) <= 3 else 9.0)
     tcs, tw = text_cs(label, th)
     if tw > iw - 4:
         tcs = tcs.scale([(iw - 4) / tw, (iw - 4) / tw])
@@ -77,19 +77,19 @@ def bin_(nx, ny, label):
     m += num
     return m
 
-def baseplate(n=4):
+def baseplate(n=4, m_=None):
     H = 4.65
-    S = G * n
-    m = slab(S, S, 4, 0, H)
+    m_ = m_ or n
+    m = slab(G * n, G * m_, 4, 0, H)
     for i in range(n):
-        for j in range(n):
+        for j in range(m_):
             c = (frustum(36.3, 36.3, 0.8, -0.01, 36.3, 36.3, 0.8, 0.7)  # unten offen
                  + slab(36.3, 36.3, 0.8, -1, 0.7)
                  + frustum(36.3, 36.3, 0.8, 0.7 - 0.001, 37.7, 37.7, 1.85, 0.7)
                  + slab(37.7, 37.7, 1.85, 0.7, 2.5)
                  + frustum(37.7, 37.7, 1.85, 2.5, 42, 42, 4, H + 0.001)
                  + slab(42, 42, 4, H, H + 1))
-            m -= c.translate([(i - (n - 1) / 2) * G, (j - (n - 1) / 2) * G, 0])
+            m -= c.translate([(i - (n - 1) / 2) * G, (j - (m_ - 1) / 2) * G, 0])
     return m
 
 def save(m, path):
