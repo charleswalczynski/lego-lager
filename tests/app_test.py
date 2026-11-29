@@ -1,0 +1,122 @@
+"""End-to-End-Tests der App in einem Test-Browser (iPhone-Größe).
+Netzwerk zu Google-Skript und Rebrickable wird nachgebildet – es werden keine echten Daten berührt.
+Aufruf über: python3 tests/run.py"""
+import asyncio, sys
+from playwright.async_api import async_playwright
+
+URL = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:8765/'
+CHROME = '/usr/bin/google-chrome'
+
+MOCK = r"""
+window.__calls = []; window.__drive = [];
+const of = window.fetch;
+const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(x => x.toString(16).padStart(2, '0')).join('');
+window.fetch = async (u, o) => {
+  if (String(u).startsWith('https://script.google.com/')) {
+    const p = JSON.parse(o.body); window.__calls.push(p.action + ':' + (p.box || (p.into && p.into.box) || p.label || ''));
+    const R = x => new Response(JSON.stringify(x));
+    if (p.action === 'ping') return R({ ok: true, version: 4, spreadsheet: 'Test', filled: 2 });
+    if (p.action === 'read') return R({ ok: true, rows: [['57', '4623', 'Platte 1x2 mit Arm', ''], ['147', '3001', 'Stein 2x4', ''], ['62', '', '', ''], ['70', '', '', '']] });
+    if (p.action === 'write') return R({ ok: true, row: +p.box + 2, written: { box: p.box, parts: p.parts, name: p.name, note: p.note } });
+    if (p.action === 'merge') return R({ ok: true, row: 59, written: { box: p.into.box, parts: p.into.parts, name: p.into.name, note: p.into.note }, cleared: p.clear.map(c => c.box) });
+    if (p.action === 'backup') { if (await sha(p.data) !== p.sha) return R({ ok: false, step: 'uebertragung', error: 'x' }); const f = { id: 'f' + window.__drive.length, name: 'S' + window.__drive.length + (p.label ? '_' + p.label : '') + '.json', data: p.data, date: new Date(Date.now() + window.__drive.length * 1000).toISOString() }; window.__drive.push(f); return R({ ok: true, name: f.name, sha: p.sha, size: p.data.length, url: 'u' }); }
+    if (p.action === 'backups') return R({ ok: true, list: window.__drive.map(f => ({ id: f.id, name: f.name, size: f.data.length, date: f.date })).reverse() });
+    if (p.action === 'restore') { const f = window.__drive.find(x => x.id === p.id); return R({ ok: true, name: f.name, data: f.data, sha: await sha(f.data) }); }
+  }
+  if (String(u).includes('rebrickable') || String(u).includes('brickognize')) return new Response('{}', { status: 200 });
+  return of(u, o);
+};
+"""
+
+SEED = r"""() => {
+  const T = new Date().toISOString();
+  const mk = (num, name, added, items) => ({ num, name, year: 2000, img: '', added, bagged: false, items: items.map(([part, color, qty], k) => ({ id: part + '|' + k, kind: 'part', part, name: 'Teil ' + part, img: '', color, colorId: k, rgb: '05131D', bl: [], blColor: null, qty, found: 0, done: false })) });
+  S.settings.scriptUrl = 'https://script.google.com/macros/s/TEST/exec'; S.settings.token = 't';
+  S.sets = { '6086-1': mk('6086-1', 'Black Knight Castle', '2026-11-01', [['4623', 'Black', 4], ['3001', 'Red', 2]]), '6075-1': mk('6075-1', 'Yellow Castle', '2026-11-02', [['4623', 'Black', 2]]) };
+  S.slots = {}; S.meta = { changes: 0, changedAt: null, lastBackup: null };
+  S.scan = { items: {}, last: 0 };
+  save('sets'); assignBags(); render();
+}"""
+
+fails = []
+def check(name, cond, info=''):
+    print(('  ok   ' if cond else '  FEHLER ') + name + ('' if cond else f'  ({info})'))
+    if not cond: fails.append(name)
+
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
+        pg = await b.new_page(viewport={'width': 390, 'height': 844})
+        errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+        await pg.add_init_script(MOCK)
+        await pg.goto(URL + '#settings'); await pg.wait_for_timeout(500)
+        ev = pg.evaluate; W = pg.wait_for_timeout
+        go = lambda h: ev(f"location.hash='{h}'")
+
+        await ev(SEED); await W(200)
+        await pg.click('[data-a="locs"]'); await W(400)
+        check('Kästchenliste über Skript geladen', await ev("S.locs.src === 'Skript' && S.locs.boxes['57'].parts === '4623'"))
+        check('Beutelnummern vergeben', await ev("S.sets['6086-1'].bag === 'A1' && S.sets['6075-1'].bag === 'A2'"))
+
+        # Abhaken, Rückgängig, Wiederholen
+        await go('#set/6086-1'); await W(200)
+        f = lambda: ev("S.sets['6086-1'].items.map(i => i.found).join(',')")
+        await pg.locator('[data-a="inc"]').first.click(); await pg.locator('[data-a="inc"]').first.click(); await W(100)
+        n2 = await f()
+        await pg.click('#undo [data-a="undo"]'); await W(100); n1 = await f()
+        await pg.click('#undo [data-a="redo"]'); await W(100); n3 = await f()
+        check('Abhaken / Rückgängig / Wiederholen', n2 != n1 and n3 == n2, f'{n2} {n1} {n3}')
+        check('Änderungszähler steigt', await ev('S.meta.changes > 0'))
+
+        # Plätze und Kästchen-Ansicht
+        await go('#set/6075-1'); await W(150); await pg.click('[data-a="p-auto"]'); await W(150)
+        check('Set auf Platz gelegt', await ev("S.slots.P1 === '6075-1'"))
+        await go('#box/57'); await W(200)
+        txt = await pg.inner_text('main')
+        check('Kästchen-Ansicht zeigt Platz P1', 'P1' in txt and 'Andere Sets ohne Platz' in txt, txt[:200])
+        await pg.locator('[data-a="inc"][data-s="6075-1"]').first.click(); await W(100)
+        check('Abhaken in Kästchen-Ansicht', await ev("S.sets['6075-1'].items[0].found === 1"))
+
+        # Sichern und Wiederherstellen
+        await go('#settings'); await W(150)
+        await pg.click('[data-a="b-save"]'); await W(100); await pg.click('.modal [data-m="1"]'); await W(500)
+        check('Sicherung erstellt', await ev("window.__drive.length === 1 && S.meta.changes === 0"))
+        await go('#set/6086-1'); await W(100); await pg.locator('[data-a="inc"]').first.click(); await W(100)
+        await go('#settings'); await W(150); await pg.click('[data-a="b-list"]'); await W(300)
+        await pg.click('[data-a="b-pick"]'); await W(300); await pg.click('.modal [data-m="1"]'); await W(800)
+        check('Wiederherstellen (inkl. Sicherung davor)', await ev("window.__drive.length === 2 && S.sets['6086-1'].items[0].found === 2"), await ev("S.sets['6086-1'].items[0].found"))
+        check('Plätze in Sicherung enthalten', await ev("S.slots.P1 === '6075-1'"))
+
+        # Automatische Sicherung
+        await ev("S.meta.changes = 3; S.meta.changedAt = new Date(Date.now() - 5*60e3).toISOString(); S.meta.lastBackup = null"); await ev('autoBackup()'); await W(600)
+        check('Automatische Sicherung', await ev("S.meta.lastAuto && S.meta.lastAuto.ok && S.meta.changes === 0"))
+
+        # Erfassen: Speichern ohne Rückfrage, danach zurück zur Liste
+        await ev("""() => { const T = new Date().toISOString(); S.scan.items.a = { id: 'a', box: '70', created: T, status: 'bestaetigt', parts: '3040', name: 'x', note: '', confirmed: { at: T }, log: [], err: null }; }""")
+        await go('#scan/a'); await W(200); await pg.click('[data-a="s-save"]'); await W(500)
+        check('Speichern ohne Extra-Dialog, zurück zur Liste', await ev("S.scan.items.a.status === 'gespeichert' && location.hash === '#scan'"))
+        # Duplikat vormerken
+        await ev("""() => { const T = new Date().toISOString(); S.scan.items.b = { id: 'b', box: '62', created: T, status: 'erkannt', parts: '', name: '', note: '', cands: [], log: [], err: null }; }""")
+        await go('#scan/b'); await W(200); await pg.fill('#dparts', '3001'); await pg.click('[data-a="s-confirm"]'); await W(150)
+        await pg.click('.modal [data-m="2"]'); await W(200)
+        check('Duplikat im Keller prüfen vorgemerkt', await ev("!!S.scan.items.b.check"))
+        await go('#scan'); await W(150)
+        check('Übersicht zeigt Prüf-Abschnitt', 'Im Keller prüfen' in await pg.inner_text('main'))
+        # Zusammenführen
+        await go('#scan/b'); await W(200); await pg.click('[data-a="s-merge"]'); await W(150); await pg.click('.modal [data-m="1"]'); await W(150)
+        await pg.click('[data-a="s-save"]'); await W(500)
+        check('Zusammenführen', await ev("S.scan.items.b.status === 'gespeichert' && S.locs.boxes['62'].parts === '' && window.__calls.some(c => c === 'merge:147')"), await ev('window.__calls'))
+
+        # Lineal
+        await go('#ruler'); await W(150); await pg.click('[data-a="r-cal"]'); await pg.click('[data-a="r-plus2"]'); await pg.click('[data-a="r-cal"]'); await W(100)
+        check('Lineal kalibrieren', await ev('S.settings.pxmm > 6'))
+
+        # Alle Ansichten rendern fehlerfrei
+        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler']:
+            await go(h); await W(120)
+        check('Keine JavaScript-Fehler', not errs, errs[:3])
+        await b.close()
+
+asyncio.run(main())
+print(f"\n{'ALLE TESTS BESTANDEN' if not fails else str(len(fails)) + ' FEHLGESCHLAGEN: ' + ', '.join(fails)}")
+sys.exit(1 if fails else 0)

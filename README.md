@@ -1,7 +1,59 @@
 # Lego-Lager
 
-Offline-Web-App zum Zusammensuchen von Lego-Sets aus nummerierten Kästchen.
+Web-App fürs iPhone, mit der eine große, nach Teiletyp sortierte Lego-Sammlung wieder zu Sets zusammengestellt wird – offline im Keller, mit Abgleich über eine Google-Tabelle.
 
-- Sets und Teilebilder kommen von Rebrickable (eigener API-Schlüssel in den Einstellungen).
-- Standorte (Kästchen → Teilenummer) kommen aus einer Google-Tabelle (Tab „Kästchen“).
-- Fortschritt und Einkaufsliste liegen nur auf dem Gerät (IndexedDB); Sicherung per Export.
+App: https://charleswalczynski.github.io/lego-lager/ (auf dem iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“)
+
+---
+
+## Wie alles zusammenhängt
+
+| Was | Wo es liegt | Bemerkung |
+|---|---|---|
+| **Kästchen → Teilenummer** | Google-Tabelle „Lego-Lager – Kästchen erfassen“, Blatt **Kästchen** (Spalten Nr, Teile, Name, Notiz) | Zeile = Kästchennummer + 2. Nummern: 1–300 Sortierboxen, 301–318 große Fächer, 400–499 Tüten, 500–699 Gridfinity |
+| **Änderungsprotokoll** | dieselbe Tabelle, Blatt **Protokoll** | jede Schreibaktion mit vorher/nachher |
+| **Sets und Fortschritt** (gefunden, erledigt, Beutelnummern A1…, Plätze P1–P12) | nur auf dem iPhone (Gerätespeicher der App) | Sicherung siehe unten |
+| **Sicherungen** | Google Drive, Ordner **Lego-Lager Sicherungen** (JSON) | automatisch, sobald die App online offen ist; die 30 neuesten automatischen bleiben, ältere eine pro Tag |
+| **Fotos der Kästchen** | Google Drive, Ordner **Lego-Lager Fotos** (`<Nr>.jpg`) | beim Speichern aus „Erfassen“ |
+| **Teilelisten der Sets** | Rebrickable (API, eigener Schlüssel) | werden beim Anlegen eines Sets geladen und auf dem iPhone gespeichert |
+| **Teileerkennung** | Brickognize (kostenlos, ohne Schlüssel) | nur auf Tippen |
+| **Code** | dieses Repo, veröffentlicht über GitHub Pages | |
+| **Gridfinity-Druckdateien** | `gridfinity/gen.py` erzeugt sie (Python, `manifold3d`, `trimesh`) | Raster 42 mm, Höheneinheit 7 mm |
+
+### Verbindung App ↔ Tabelle
+Die App spricht mit der Tabelle über ein **Google Apps Script** (Vorlage: `apps-script.gs`, ohne Schlüssel). Es ist an die Tabelle gebunden und als Web-App bereitgestellt. In der App unter **Mehr → Verbindungen** stehen Skript-URL (endet auf `/exec`) und Skript-Schlüssel. Der Schlüssel steht in der eigenen Kopie des Skripts in der Zeile `const TOKEN = '…'`.
+
+Das Skript prüft vor jedem Schreiben, ob die Zeile noch so aussieht wie erwartet (sonst „Konflikt“), liest nach dem Schreiben zurück und protokolliert. Doppeltes Speichern ist harmlos.
+
+---
+
+## Nach einer Pause wieder einsteigen
+
+1. **App öffnen** (online). Unter **Mehr** unten stehen App- und Skriptversion. Erscheint „Skript veraltet“, siehe *Skript aktualisieren*.
+2. **Mehr → Kästchenliste → Jetzt laden.**
+3. Sind die Sets nicht (mehr) auf dem iPhone: **Mehr → Wiederherstellen …** → neueste Sicherung wählen → danach **Bilder aller Sets laden** (mit WLAN).
+4. Fehlt die Verbindung (neues iPhone): in **Mehr → Verbindungen** eintragen
+   - Rebrickable-Schlüssel: rebrickable.com → Profil → Settings → API
+   - Skript-URL: Tabelle → Erweiterungen → Apps Script → Bereitstellen → Bereitstellungen verwalten → URL kopieren
+   - Skript-Schlüssel: im Skript-Editor die Zeile `const TOKEN`
+   - dann **Verbindung testen**
+
+## Skript aktualisieren
+1. Tabelle → Erweiterungen → Apps Script → gesamten Code ersetzen (Vorlage `apps-script.gs`, `__TOKEN__` durch den bisherigen Schlüssel ersetzen) → Speichern.
+2. Bereitstellen → **Bereitstellungen verwalten** → Stift → Version **„Neue Version“** → Bereitstellen. Die URL bleibt gleich.
+
+---
+
+## Ablauf in der App (Kurzfassung)
+- **Erfassen** (Keller, offline): Kästchennummer + Foto → oben mit Internet: Erkennen → Bestätigen → In Tabelle speichern. Duplikat-Verdacht: „Im Keller prüfen – vormerken“ oder „Zusammengeführt in anderes Kästchen …“. Längen mit dem **Lineal** messen (einmal mit einem 1×4-Stein kalibrieren).
+- **Plätze P1–P12**: Sammelkästchen vor dir, je ein Set. Tab **Kästchen** → Platz antippen → Set wählen.
+- **Kästchen-Ansicht**: Schublade holen, Nummer öffnen, auf die Plätze verteilen (Tippen = +1, Rückgängig unten). „Am meisten gesucht“ sagt, welche Schublade als Nächstes lohnt.
+- Platz voll oder Set fertig: in den Beutel kippen → Platz freigeben. Fertiges Set: „Als eingebeutelt markieren“.
+
+---
+
+## Entwicklung
+- Reine Web-App ohne Build: `index.html`, `app.js` (Sets, Navigation, Einstellungen), `scan.js` (Erfassen, Skript-Aufrufe), `backup.js` (Kästchen, Plätze, Lineal, Sicherung), `sw.js` (Offline-Cache).
+- **Version ändern**: `python3 tools/bump.py 3.7` (setzt alle Stellen auf einmal).
+- **Tests**: `python3 tests/run.py` – prüft Versionen, Syntax, die Skript-Logik (Node) und die App end-to-end in einem Test-Browser mit nachgebildetem Netzwerk. Braucht Node, Python mit `playwright` und Chrome.
+- Daten bleiben kompatibel: Sicherungen sind JSON mit `app: "lego-lager"`, `sets`, `slots`.

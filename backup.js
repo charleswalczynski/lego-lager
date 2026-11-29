@@ -160,6 +160,21 @@ function backupBar() {
   return `<div class="warnbox" style="display:flex;gap:10px;align-items:center;justify-content:space-between;padding:4px 4px 4px 12px"><span>${failed ? 'Automatische Sicherung fehlgeschlagen' : m.changes ? `<b>${fmt(m.changes)}</b> Änderungen nicht gesichert` : 'Noch nie gesichert'}</span><button class="pri" data-a="b-save" style="flex:0 0 auto;min-height:36px">Sichern</button></div>`;
 }
 
+/* Skriptversion prüfen (einmal täglich, still) */
+const SCRIPT_NEEDED = 4;
+async function checkScript(force) {
+  if (!navigator.onLine || !S.settings.scriptUrl || !S.settings.token) return;
+  const m = S.meta.script;
+  if (!force && m && Date.now() - Date.parse(m.at) < 24 * 3600e3) return;
+  try { const j = await gs({ action: 'ping' }); S.meta.script = { version: j.version || 0, at: new Date().toISOString() }; save('meta'); }
+  catch (e) { return; }
+  const r = route(); if (r.v === 'scan' || r.v === 'settings') { const ae = document.activeElement; if (!(ae && /INPUT|TEXTAREA/.test(ae.tagName))) render(); }
+}
+const scriptOld = () => S.meta.script && S.meta.script.version < SCRIPT_NEEDED;
+const scriptWarn = () => scriptOld() ? `<div class="warnbox">Das Skript in der Google-Tabelle ist veraltet (v${esc(S.meta.script.version)}, nötig: v${SCRIPT_NEEDED}). Bitte aktualisieren – Anleitung in der README im Repo.</div>` : '';
+setTimeout(() => checkScript(false), 5000);
+addEventListener('online', () => setTimeout(() => checkScript(false), 4000));
+
 /* Automatische Sicherung: sobald online, Änderungen da sind und 2 Min. Ruhe war – höchstens alle 20 Min. */
 let autoBusy = false;
 async function autoBackup() {

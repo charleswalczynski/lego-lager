@@ -120,7 +120,7 @@ function vScan() {
   const all = items(), cnt = {}; for (const it of all) cnt[it.status] = (cnt[it.status] || 0) + 1;
   const nErr = all.filter(i => i.err).length, nSaved = cnt.gespeichert || 0;
   const bc = draftBox ? boxCheck(draftBox) : null;
-  let h = '';
+  let h = scriptWarn();
   if (draft) {
     const c = boxCheck(draft.box);
     h += `<img class="big" src="${esc(draft.url)}" alt="Foto für Kästchen ${esc(draft.box)}"><div class="bignr">Kästchen ${esc(draft.box)}</div>

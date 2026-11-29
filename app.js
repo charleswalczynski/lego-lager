@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.5';
+const VERSION = '3.6';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -375,7 +375,7 @@ function vShop() {
 
 function vSettings() {
   const l = S.locs, lb = S.meta.lastBackup, conf = S.settings.key && (S.settings.scriptUrl || S.settings.sheetId);
-  return `<h3 class="sec" style="margin-top:6px">Sicherung</h3>
+  return `${scriptWarn()}<h3 class="sec" style="margin-top:6px">Sicherung</h3>
   <p style="margin:4px 0">${lb ? `Zuletzt ${esc(tm(lb.at))} · ${fmt(lb.sets)} Sets` : 'Noch nie gesichert'}${S.meta.changes ? ` · <span class="miss">${fmt(S.meta.changes)} Änderungen offen</span>` : ''}</p>
   <label class="chk" style="margin:8px 0"><input type="checkbox" id="autob" ${S.settings.autoBackup !== false ? 'checked' : ''}> Automatisch sichern, sobald online</label>
   ${S.meta.lastAuto ? `<p class="${S.meta.lastAuto.ok ? 'mut' : 'miss'}" style="font-size:13px;margin:0">Letzte automatische Sicherung ${esc(tm(S.meta.lastAuto.at))}: ${S.meta.lastAuto.ok ? 'ok' : esc(S.meta.lastAuto.err || 'Fehler')}</p>` : ''}
@@ -396,7 +396,7 @@ function vSettings() {
   <div class="row2"><button class="pri" data-a="savecfg">Speichern</button><button data-a="ping">Verbindung testen</button></div><div id="pingout"></div></details>
   <details><summary>Sicherung als Text</summary>
   <div class="row2"><button data-a="export">Teilen/Kopieren</button><button data-a="importshow">Einspielen</button></div><div id="out"></div></details>
-  <p class="mut" style="margin-top:20px;font-size:13px">Version ${VERSION} · <span id="persist"></span></p>`;
+  <p class="mut" style="margin-top:20px;font-size:13px">App ${VERSION}${S.meta.script ? ` · Skript v${esc(S.meta.script.version)}` : ''} · <span id="persist"></span></p>`;
 }
 
 function labelsFor(r) {
@@ -517,7 +517,7 @@ document.addEventListener('click', async ev => {
     S.settings.scriptUrl = $('#su').value.trim(); S.settings.token = $('#tk').value.trim(); save('settings');
     if (a === 'ping') {
       const o = $('#pingout'); o.innerHTML = '<p class="mut">Teste …</p>';
-      try { const j = await gs({ action: 'ping' }); o.innerHTML = `<div class="okbox">Verbunden mit „${esc(j.spreadsheet)}“ · ${fmt(j.filled)} Kästchen belegt · Skript v${esc(j.version)}</div>`; }
+      try { const j = await gs({ action: 'ping' }); S.meta.script = { version: j.version || 0, at: new Date().toISOString() }; save('meta'); o.innerHTML = `<div class="okbox">Verbunden mit „${esc(j.spreadsheet)}“ · ${fmt(j.filled)} Kästchen belegt · Skript v${esc(j.version)}</div>`; }
       catch (e) { o.innerHTML = `<div class="errbox"><b>${esc(e.step || 'Fehler')}</b>: ${esc(e.message)}</div>`; }
       return;
     }
