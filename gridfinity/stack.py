@@ -54,7 +54,7 @@ def stack_bin(nx=2, ny=3, u=8, wall=1.6):
 
 def label(n, w=50.0, h=18.0, base=1.2, rise=0.6):
     m = slab(w, h, 1.5, 0, base)
-    tcs, tw = text_cs(str(n), 12.0)
+    tcs, tw = text_cs(str(n), min(12.0, h * 0.7))
     if tw > w - 6: tcs = tcs.scale([(w - 6) / tw, (w - 6) / tw])
     return m + tcs.extrude(rise).translate([0, 0, base])
 

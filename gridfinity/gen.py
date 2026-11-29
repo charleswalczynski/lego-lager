@@ -69,6 +69,8 @@ def bin_(nx, ny, label, u=None):
     sup = Manifold.batch_hull([top_strip, wall_strip])
     m += shelf + sup
     # Nummer erhaben auf der Leiste (0.6 mm) -> Farbwechsel ab Höhe H möglich
+    if not label:
+        return m
     th = 7.0 if ny == 1 else (11.0 if len(label) <= 3 else 9.0)
     tcs, tw = text_cs(label, th)
     if tw > iw - 4:
