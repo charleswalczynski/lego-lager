@@ -107,6 +107,15 @@ async def main():
         await pg.click('[data-a="s-save"]'); await W(500)
         check('Zusammenführen', await ev("S.scan.items.b.status === 'gespeichert' && S.locs.boxes['62'].parts === '' && window.__calls.some(c => c === 'merge:147')"), await ev('window.__calls'))
 
+        # Teilevarianten: Set braucht 2444, Kästchen 194 hat nur 10247
+        await W(300)
+        v = await ev("""() => { S.locs.map['10247'] = ['194']; return locate({ part: '2444', bl: [] }); }""")
+        check('Variante gefunden (2444 → Kästchen 194 über 10247)', v.get('boxes') == ['194'] and v.get('fuzzy') and v.get('via') == '10247', v)
+        w = await ev("""() => partCheck({ id: 'z', box: '9' }, '2444')""")
+        check('Duplikat-Warnung für Variante', any('Variante 10247' in x for x in w), w)
+        ex = await ev("""() => locate({ part: '10247', bl: [] })""")
+        check('Exakte Nummer ohne Varianten-Hinweis', not ex.get('fuzzy'), ex)
+
         # Lineal
         await go('#ruler'); await W(150); await pg.click('[data-a="r-cal"]'); await pg.click('[data-a="r-plus2"]'); await pg.click('[data-a="r-cal"]'); await W(100)
         check('Lineal kalibrieren', await ev('S.settings.pxmm > 6'))

@@ -34,6 +34,9 @@ function partCheck(it, parts) {
     const hit = new Set();
     for (const k of keys) for (const b of (S.locs.map[k] || [])) if (b !== it.box) hit.add(b);
     if (hit.size) w.push(`${p}: liegt laut Tabelle schon in Kästchen ${[...hit].sort(boxSort).join(', ')}.`);
+    const vh = new Map();
+    for (const k of keys) for (const v of variantsOf(k)) for (const b of (S.locs.map[v] || [])) if (b !== it.box && !hit.has(b) && !vh.has(b)) vh.set(b, v);
+    for (const [b, v] of vh) w.push(`${p}: Variante ${v} liegt in Kästchen ${b} – gleiches Teil?`);
     for (const o of Object.values(S.scan.items)) if (o.id !== it.id && o.box !== it.box && o.status !== 'gespeichert' && splitParts(o.parts).some(q => keys.includes(q))) w.push(`${p}: auch in der Liste bei Kästchen ${o.box}.`);
   }
   return w;
@@ -216,7 +219,7 @@ function ask(html, ok, cls = 'pri', mark) {
 /* ---------- Zusammenführen ---------- */
 function dupBoxes(it, parts) {
   const out = new Set();
-  for (const p of splitParts(parts)) for (const k of keysFor({ part: p })) for (const b of (S.locs.map[k] || [])) if (b !== it.box) out.add(b);
+  for (const p of splitParts(parts)) for (const k of keysFor({ part: p })) for (const kk of [k, ...variantsOf(k)]) for (const b of (S.locs.map[kk] || [])) if (b !== it.box) out.add(b);
   return [...out].sort(boxSort);
 }
 function mergePlan(it, into, clearSel) {

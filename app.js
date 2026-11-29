@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.6';
+const VERSION = '3.7';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -52,6 +52,16 @@ function keysFor(it) {
   }
   return [...out].filter(Boolean);
 }
+/* Teilevarianten (andere Form / Alternative) aus Rebrickable – siehe tools/build_variants.py */
+let VAR = new Map(), VGROUPS = [];
+function useVariants(j) { if (!j || !j.groups) return; VGROUPS = j.groups; VAR = new Map(); j.groups.forEach((g, i) => g.forEach(p => VAR.set(norm(p), i))); }
+async function loadVariants() {
+  try { useVariants(await idb.get('variants')); } catch (e) {}
+  if (!navigator.onLine) return;
+  try { const r = await fetch('variants.json', { cache: 'no-cache' }); if (r.ok) { const j = await r.json(); useVariants(j); await idb.set('variants', j); } } catch (e) {}
+}
+const variantsOf = k => { const i = VAR.get(norm(k)); return i == null ? [] : VGROUPS[i].map(norm).filter(x => x !== norm(k)); };
+
 function locate(it) {
   if (it.kind === 'fig') return { boxes: [], fig: true };
   const ks = keysFor(it);
@@ -59,6 +69,7 @@ function locate(it) {
     const b = S.locs.map[ks[i]];
     if (b && b.length) return { boxes: b, fuzzy: i > 0 && ks[i] !== norm(it.part) && !(it.bl || []).map(norm).includes(ks[i]) };
   }
+  for (const k of ks) for (const v of variantsOf(k)) { const b = S.locs.map[v]; if (b && b.length) return { boxes: b, fuzzy: true, via: v }; }
   return { boxes: [] };
 }
 const boxSort = (a, b) => String(a).localeCompare(String(b), 'de', { numeric: true });
@@ -338,7 +349,7 @@ function vSet(s) {
     h += rows.map(({ it, i, L }) => {
       const extra = [];
       if (L.boxes.length > 1) extra.push('auch ' + L.boxes.slice(1).map(esc).join(', '));
-      if (L.fuzzy) extra.push('Variante prüfen');
+      if (L.fuzzy) extra.push(L.via ? `Variante prüfen (${esc(L.via)})` : 'Variante prüfen');
       return itemRow(it, i, '', img(it.img), `${esc(it.part)} · ${esc(it.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}`);
     }).join('');
   }
@@ -571,7 +582,9 @@ addEventListener('online', net); addEventListener('offline', net);
   } catch (e) { toast('Gerätespeicher nicht verfügbar'); }
   const bad = Object.values(S.sets || {}).filter(s => !s || !Array.isArray(s.items) || s.items.some(i => !i || typeof i.qty !== 'number' || typeof i.found !== 'number'));
   if (bad.length) { S.damaged = bad.length; } else { const n = assignBags(); if (n) toast(n + ' Sets haben Beutelnummern bekommen'); }
+  try { useVariants(await idb.get('variants')); } catch (e) {}
   render();
+  loadVariants().then(() => { const ae = document.activeElement; if (!(ae && /INPUT|TEXTAREA/.test(ae.tagName))) render(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (navigator.storage && navigator.storage.persist) {
     try { const p = await navigator.storage.persist(); const e = $('#persist'); if (e) e.textContent = p ? 'Speicher dauerhaft' : 'Speicher nicht garantiert'; } catch (e) {}
