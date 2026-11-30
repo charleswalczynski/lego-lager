@@ -1,5 +1,7 @@
 # Lego-Lager
 
+Gesamtüberblick über das Projekt (Ziel, Ablauf, offene Punkte): siehe `PROJEKT.md`.
+
 Web-App fürs iPhone, mit der eine große, nach Teiletyp sortierte Lego-Sammlung wieder zu Sets zusammengestellt wird – offline im Keller, mit Abgleich über eine Google-Tabelle.
 
 App: https://charleswalczynski.github.io/lego-lager/ (auf dem iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“)
@@ -47,7 +49,7 @@ Das Skript prüft vor jedem Schreiben, ob die Zeile noch so aussieht wie erwarte
 ## Ablauf in der App (Kurzfassung)
 - **Erfassen** (Keller, offline): Kästchennummer + Foto → oben mit Internet: Erkennen → Bestätigen → In Tabelle speichern. Duplikat-Verdacht: „Im Keller prüfen – vormerken“ oder „Zusammengeführt in anderes Kästchen …“. Längen mit dem **Lineal** messen (einmal mit einem 1×4-Stein kalibrieren).
 - **Plätze P1–P12**: Sammelkästchen vor dir, je ein Set. Tab **Kästchen** → Platz antippen → Set wählen.
-- **Kästchen-Ansicht**: Schublade holen, Nummer öffnen, auf die Plätze verteilen (Tippen = +1, Rückgängig unten). „Am meisten gesucht“ sagt, welche Schublade als Nächstes lohnt.
+- **Kästchen-Ansicht**: Schublade holen, Nummer öffnen, auf die Plätze verteilen (Knöpfe +1 / −1 / ✓, Rückgängig unten). „Am meisten gesucht“ sagt, welche Schublade als Nächstes lohnt.
 - Platz voll oder Set fertig: in den Beutel kippen → Platz freigeben. Fertiges Set: „Als eingebeutelt markieren“.
 
 ---
