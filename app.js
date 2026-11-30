@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.19';
+const VERSION = '3.20';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -227,6 +227,20 @@ function status(s) {
   return fnd(s) || s.items.some(i => i.done) ? 'in Arbeit' : 'offen';
 }
 
+/* ✓ bei fehlenden Stücken: alle vorhanden oder Rest auf die Einkaufsliste */
+function askDone(it) {
+  const miss = it.qty - it.found;
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'modal';
+    d.innerHTML = `<div class="mbox"><h3>Zeile abschließen</h3><p>${esc(it.part)} ${cn(it.color)} – bisher <b>${it.found} von ${it.qty}</b> gezählt.</p>
+      <button class="pri wide" data-m="all">Alle ${it.qty} vorhanden</button>
+      <button class="wide" data-m="shop">${it.found} gefunden, ${miss} auf die Einkaufsliste</button>
+      <div class="row2"><button data-m="0">Abbrechen</button></div></div>`;
+    d.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; e.stopPropagation(); d.remove(); res(b.dataset.m === '0' ? null : b.dataset.m); });
+    document.body.appendChild(d);
+  });
+}
+
 /* ---------- Ansichten ---------- */
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -252,6 +266,11 @@ const hist = { undo: [], redo: [] };
 function histStep(from, to, useAfter) {
   const c = from.pop(); if (!c) return;
   const s = S.sets[c.s], it = s && s.items[c.i];
+  if (s && c.all) {
+    c.all.forEach(x => { const t = s.items[x.i]; if (t) { const v = useAfter ? x.after : x.before; t.found = v.found; t.done = v.done; } });
+    to.push(c); save('sets'); render();
+    toast(`${useAfter ? 'Wiederholt' : 'Rückgängig'}: ${c.label}`); return;
+  }
   if (!it) return histStep(from, to, useAfter);
   const st = useAfter ? c.after : c.before;
   it.found = st.found; it.done = st.done; to.push(c);
@@ -432,6 +451,7 @@ function vSet(s) {
   if (mc) h += `<p><a href="#shop">${fmt(mc)} fehlende Teile auf der Einkaufsliste</a></p>`;
   h += `<div class="row2" style="margin-top:18px">${s.bagged ? '<button data-a="unbag">Doch nicht eingebeutelt</button>' : `<button class="${nDone === s.items.length ? 'pri' : ''}" data-a="bag">Als eingebeutelt markieren</button>`}</div>
   <details><summary>Weitere Aktionen</summary>
+  ${s.bagged ? '' : '<div class="row2"><button data-a="allhave">Ganzes Set als vorhanden markieren</button></div>'}
   <div class="row2"><a class="btn" href="#print/${encodeURIComponent(s.num)}">Etikett drucken</a></div>
   <div class="row2"><input id="bagin" value="${esc(s.bag || '')}" autocapitalize="characters" autocomplete="off" aria-label="Beutelnummer" style="flex:0 1 100px"><button data-a="setbag">Beutelnummer ändern</button></div>
   <div class="row2"><button class="${armed === 'del' ? 'warn' : ''}" data-a="del">${armed === 'del' ? 'Wirklich löschen?' : 'Set löschen'}</button></div></details>`;
@@ -445,7 +465,7 @@ function shopItems() {
 }
 function vShop() {
   const L = shopItems();
-  if (!L.length) return '<p class="empty">Nichts zu kaufen. Teile landen hier, wenn du eine Zeile mit ✓ abschließt, obwohl noch Stücke fehlen.</p>';
+  if (!L.length) return '<p class="empty">Nichts zu kaufen. Teile landen hier, wenn du bei ✓ „… auf die Einkaufsliste“ wählst.</p>';
   const total = L.reduce((a, x) => a + x.n, 0);
   let h = `<p class="mut">${fmt(total)} Teile in ${fmt(L.length)} Positionen</p>
   <div class="row2"><button class="pri" data-a="share">Liste teilen</button><button data-a="cpxml">BrickLink-XML</button><button data-a="cpcsv">Rebrickable-CSV</button></div><div id="out"></div>`;
@@ -594,14 +614,27 @@ document.addEventListener('click', async ev => {
     const s = r.v === 'set' ? S.sets[r.id] : S.sets[el.dataset.s]; if (!s) return;
     if (r.v === 'box' && !['inc', 'dec', 'done', 'zoom'].includes(a)) return;
     if (a === 'bag' || a === 'unbag') { s.bagged = a === 'bag'; save('sets'); const sp = s.bagged && slotOf(s.num); if (sp) { delete S.slots[sp]; save('slots'); toast(`${sp} ist wieder frei`); } render(); return; }
+    if (a === 'allhave') {
+      const open = s.items.map((t, i) => ({ t, i })).filter(x => x.t.found < x.t.qty || !x.t.done);
+      if (!open.length) { toast('Alle Teile sind schon vorhanden'); return; }
+      const n = open.reduce((a, x) => a + Math.max(0, x.t.qty - x.t.found), 0);
+      if (!await ask(`<h3>Ganzes Set als vorhanden markieren?</h3><p>${esc(s.bag || s.num)} ${esc(s.name)}</p><p>Alle Zeilen gelten dann als komplett gefunden${n ? ` (<b>${fmt(n)}</b> Teile mehr als bisher gezählt)` : ''}. Nichts kommt auf die Einkaufsliste.</p><p class="mut" style="font-size:14px">Rückgängig geht mit dem Pfeil unten.</p>`, 'Alle vorhanden')) return;
+      const all = open.map(x => { const before = { found: x.t.found, done: x.t.done }; x.t.found = x.t.qty; x.t.done = true; return { i: x.i, before, after: { found: x.t.found, done: true } }; });
+      hist.undo.push({ s: s.num, i: -1, all, label: `${s.bag || s.num} · ganzes Set vorhanden` });
+      if (hist.undo.length > 200) hist.undo.shift();
+      hist.redo = []; save('sets'); render(); toast('Ganzes Set als vorhanden markiert'); return;
+    }
     if (a === 'del') { if (armed !== 'del') { armed = 'del'; render(); return; } delete S.sets[s.num]; armed = null; save('sets'); location.hash = '#sets'; toast('Set gelöscht'); return; }
     const it = s.items[+el.dataset.i]; if (!it) return;
     const before = { found: it.found, done: it.done };
     if (a === 'inc') { if (it.done) return; it.found = Math.min(it.qty, it.found + 1); if (it.found >= it.qty) it.done = true; }
     if (a === 'dec') { it.found = Math.max(0, it.found - 1); it.done = false; }
     if (a === 'zoom') { showZoom(s, it); return; }
-    if (a === 'done' && !it.done && it.found < it.qty && !await ask(`<h3>Als fertig markieren?</h3><p>${esc(it.part)} ${cn(it.color)} – <b>${it.found} von ${it.qty}</b> gefunden.</p><p class="mut" style="font-size:14px">Die fehlenden ${it.qty - it.found} kommen auf die Einkaufsliste. Rückgängig geht jederzeit mit ↺.</p>`, 'Fertig')) return;
-    if (a === 'done') { it.done = !it.done; if (it.done && it.found < it.qty) toast(`${it.qty - it.found}× auf die Einkaufsliste`); }
+    if (a === 'done' && !it.done && it.found < it.qty) {
+      const c = await askDone(it); if (!c) return;
+      if (c === 'all') { it.found = it.qty; it.done = true; }
+      else { it.done = true; toast(`${it.qty - it.found}× auf die Einkaufsliste`); }
+    } else if (a === 'done') it.done = !it.done;
     if (before.found !== it.found || before.done !== it.done) {
       hist.undo.push({ s: s.num, i: +el.dataset.i, before, after: { found: it.found, done: it.done }, label: `${s.bag || s.num} · ${it.part} ${CN[it.color] || it.color}` });
       if (hist.undo.length > 200) hist.undo.shift();
