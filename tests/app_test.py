@@ -200,6 +200,8 @@ async def main():
         check('Ohne Suchbegriff: Tipp-Filter und Kacheln', await pg.locator('#ffilter .fforms .fc').count() == 6 and await pg.locator('#findres .gt').count() >= 3)
         a = await ev("() => [fAttrs(fNorm('Platte 1x2 mit Clip seitlich')), fAttrs(fNorm('Technic Liftarm dünn 1x6')), fAttrs(fNorm('Schräge 45° 2x1')), fAttrs(fNorm('Fliese rund 1x1'))]")
         check('Merkmale erkannt', [x['form'] for x in a] == ['platte', 'technic', 'schraege', 'fliese'] and a[0]['size'] == '1x2' and 'clip' in a[0]['feats'] and a[2]['size'] == '1x2' and 'rund' in a[3]['feats'], a)
+        r = await ev("() => { CAT.parts.push(['3070b', 'Tile 1 x 1 with Groove', 19, 'ldraw/0/3070b.png', '']); CAT.n++; S.locs.boxes['8'] = { parts: '3070', name: 'Tile 1 x 1', note: '' }; S.locs.map['3070'] = ['8']; S.locs.updated = 'i' + Date.now(); const x = fBoxList().find(x => x.b === '8'); return x && x.img; }")
+        check('Bild-Ersatz über Variante (3070 → 3070b)', r == 'ldraw/0/3070b.png', r)
         await pg.click('[data-a="f-pick"][data-g="form"][data-k="platte"]'); await W(150)
         t = await pg.inner_text('#findres')
         check('Form Platte filtert (57, 406 nicht)', '57' in t and '406' not in t, t[:200])

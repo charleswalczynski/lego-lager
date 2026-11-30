@@ -91,6 +91,11 @@ function fBuild() {
     e.boxes = S.locs.map[e.k] || [];
     if (!e.boxes.length) for (const b of e.bl) if (S.locs.map[b]) { e.boxes = S.locs.map[b]; break; }
   }
+  // Kein Bild für diese Nummer (z. B. alte Formnummer 3070 statt 3070b)? Dann das Bild einer Variante nehmen
+  for (const e of m.values()) if (!e.img) {
+    const base = e.k.replace(/(pr|pat|px|pb)\d+[a-z]*$/, '');
+    for (const k of [e.k + 'b', e.k + 'a', base, base.replace(/[a-z]+$/, ''), ...variantsOf(e.k), ...e.bl]) { const o = m.get(k); if (o && o !== e && o.img) { e.img = o.img; break; } }
+  }
   fIndex = [...m.values()]; fIndexKey = key;
   return fIndex;
 }
@@ -131,7 +136,9 @@ function fRow(e) {
   if (e.boxes.length) where = `<div class="fhave"><span>Hast du in</span>${fBoxChips(e.boxes)}</div>`;
   else if (e.near) where = `<div class="fnear"><span>Nicht erfasst – ähnlich:</span>${e.nearL.map(x => `<span class="mut">${esc(x.via)}</span>${fBoxChips(x.boxes)}`).join('')}</div>`;
   else where = `<div class="fno">Nicht in deinen Kästchen</div>`;
-  return `<div class="frow${e.boxes.length ? ' own' : ''}">${img(catImg(e.img), 'fimg')}<div class="finfo"><b>${esc(e.p)}</b> <span>${esc(nm)}</span>${alt ? `<small class="mut">${esc(alt)}</small>` : ''}${e.sets ? `<small class="fneed">gesucht von ${fmt(e.sets)} offenen ${e.sets === 1 ? 'Set' : 'Sets'}</small>` : ''}${where}</div></div>`;
+  const ph = !e.img && e.boxes.length && typeof rvMain === 'function' && rvMain(e.boxes[0]);
+  const pic = ph ? `<img class="fimg" data-fph="${esc(ph.id)}" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">` : img(catImg(e.img), 'fimg');
+  return `<div class="frow${e.boxes.length ? ' own' : ''}">${pic}<div class="finfo"><b>${esc(e.p)}</b> <span>${esc(nm)}</span>${alt ? `<small class="mut">${esc(alt)}</small>` : ''}${e.sets ? `<small class="fneed">gesucht von ${fmt(e.sets)} offenen ${e.sets === 1 ? 'Set' : 'Sets'}</small>` : ''}${where}</div></div>`;
 }
 function fResults() {
   const q = findQ.trim();
@@ -255,13 +262,29 @@ async function catLoad() {
     await idb.set('cat', { at, parts, cats });
     Object.assign(CAT, { parts, cats, at, n: parts.length }); fIndex = null;
     // Bilder der eigenen Teile für offline vorhalten (landen im Bild-Cache des Service Workers)
-    const urls = [...new Set(fBuild().filter(e => e.boxes.length && e.img).map(e => catImg(e.img)))];
-    let k = 0; const w = async () => { while (urls.length) { const u = urls.shift(); try { await fetch(u, { mode: 'no-cors' }); } catch (e) {} if (++k % 20 === 0) prog(`Bilder ${k} gespeichert …`); } };
-    await Promise.all([w(), w(), w(), w()]);
+    const k = await fPrefetch(n => prog(`Bilder ${n} gespeichert …`));
     toast(`Katalog geladen: ${fmt(parts.length)} Teile, ${fmt(k)} Bilder offline`);
   } catch (e) { toast(e.message); }
   CAT.loading = false; if (route().v === 'find') render();
 }
+
+/* ---------- Bilder der eigenen Kästchen offline vorhalten ----------
+   Neue Kästchen kommen laufend dazu, deshalb nicht nur beim Katalogladen, sondern bei jedem Start mit Netz
+   die noch fehlenden Bilder holen. Sie landen im Bild-Cache des Service Workers (sw.js, Cache 'img'). */
+let fPreAt = 0;
+async function fPrefetch(onProg) {
+  if (!navigator.onLine || !('caches' in window)) return 0;
+  fPreAt = Date.now();
+  const want = [...new Set(fBoxList().map(x => catImg(x.img)).filter(Boolean))];
+  let c; try { c = await caches.open('img'); } catch (e) { return 0; }
+  const todo = [];
+  for (const u of want) { try { if (!(await c.match(u))) todo.push(u); } catch (e) { todo.push(u); } }
+  let n = 0;
+  const w = async () => { while (todo.length) { const u = todo.shift(); try { await fetch(u, { mode: 'no-cors' }); } catch (e) {} if (++n % 20 === 0 && onProg) onProg(n); } };
+  await Promise.all([w(), w(), w(), w()]);
+  return want.length;
+}
+addEventListener('online', () => setTimeout(() => fPrefetch(), 8000));
 
 /* ---------- Ereignisse ---------- */
 function fRefresh() { const f = $('#ffilter'), r = $('#findres'); if (f) f.innerHTML = fFilterUI(); if (r) r.innerHTML = fResults(); fFillPhotos(); }
@@ -288,4 +311,4 @@ document.addEventListener('click', ev => {
   }
 });
 // erst nach app.js (idb, render) – alle Skripte stehen am Ende von <body>
-addEventListener('DOMContentLoaded', () => catOpen().then(() => { if (route().v === 'find') render(); }));
+addEventListener('DOMContentLoaded', () => catOpen().then(() => { if (route().v === 'find') render(); setTimeout(() => { if (Date.now() - fPreAt > 600e3) fPrefetch(); }, 8000); }));
