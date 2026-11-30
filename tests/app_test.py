@@ -285,6 +285,24 @@ async def main():
         check('Verwerfen stellt alten Stand her', await ev("S.locs.boxes['57'].parts === '3001' && S.locs.boxes['70'].parts === '4623' && !S.moves.some(m => m.status !== 'fertig')"), await ev('JSON.stringify(S.locs.boxes)'))
         await pg.context.set_offline(False); await W(100)
 
+        # Gesuchte Farben: nur Farben, die offene Sets brauchen; ähnliche markiert; Antippen filtert
+        await ev("""() => { const mk = (c, rgb, q, k) => ({ id: '4623|x' + k, kind: 'part', part: '4623', name: 'Teil 4623', img: '', color: c, colorId: 90 + k, rgb, bl: [], blColor: null, qty: q, found: 0, done: false });
+          S.sets['9999-1'] = { num: '9999-1', name: 'Farbtest', year: 2000, img: '', added: '2026-11-30', bagged: false, items: [mk('Dark Bluish Gray', '6C6E68', 3, 1), mk('Dark Gray', '6D6E5C', 2, 2), mk('Coral', 'FF698F', 1, 3), Object.assign(mk('Lime', 'BBE90B', 5, 4), { done: true })] };
+          for (const s of Object.values(S.sets)) if (s.num !== '9999-1') s.items.forEach(i => { if (i.part === '4623') i.done = true; });
+          S.slots = {}; save('sets'); save('slots'); render(); }""")
+        await go('#box/70'); await W(200); await ev('render()'); await W(100)
+        cards = await pg.locator('.cgrid .ccard').count()
+        check('Gesuchte Farben: 3 Kacheln (erledigte Farbe fehlt)', cards == 3, cards)
+        check('Ähnliche Farben markiert', await pg.locator('.ccard .clike').count() == 2)
+        await pg.locator('.ccard[data-c="Coral"]').click(); await W(150)
+        check('Antippen zeigt nur diese Farbe', await pg.locator('.it2').count() == 1 and await pg.locator('.ccard.sel').count() == 1)
+        await pg.locator('.ccard[data-c="Coral"]').click(); await W(150)
+        check('Nochmal antippen zeigt alle', await pg.locator('.it2').count() >= 3)
+        await go('#set/9999-1'); await W(200)
+        await pg.locator('[data-a="zoom"]').first.click(); await W(150)
+        check('Großes Bild zeigt andere gesuchte Farben', 'Gesucht in 3 Farben' in await pg.inner_text('.modal'))
+        await pg.click('.modal [data-m="0"]'); await W(100)
+
         # Alle Ansichten rendern fehlerfrei
         for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find', '#plan', '#wave']:
             await go(h); await W(120)

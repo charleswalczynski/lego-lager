@@ -60,6 +60,7 @@ function vSlot(p) {
   return h + list.map((s, k) => { const t = tot(s), g = fnd(s), e = info[s.num]; return `<button class="cand" style="flex-direction:row;align-items:center;gap:10px;width:100%;margin:4px 0${!cur && k === 0 && e && e.parts ? ';border:2px solid var(--ink)' : ''}" data-a="p-set" data-p="${p}" data-s="${esc(s.num)}"><span class="bagno" style="font-size:15px">${esc(s.bag || '–')}</span><span class="nm" style="flex:1">${!cur && k === 0 && e && e.parts ? '<b>Vorschlag:</b> ' : ''}${esc(s.name)}${e ? `<br><small class="mut">${evInfo(e)}</small>` : ''}</span><span class="mut" style="font-size:13px">${t ? Math.round(g / t * 100) : 0} %</span></button>`; }).join('');
 }
 
+let boxColor = { box: null, color: null };
 function vBox(box) {
   box = String(+box || box);
   const rc = (S.meta.recent || []).filter(b => b !== box); rc.unshift(box); S.meta.recent = rc.slice(0, 8); save('meta');
@@ -87,7 +88,17 @@ function vBox(box) {
     return itemRow(it, i, `data-s="${esc(s.num)}"`, left, `${p ? `<b>${esc(s.bag || '')}</b> · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}`);
   };
   const group = list => { let out = '', last = null; for (const x of list) { if (x.it.color !== last) { last = x.it.color; out += `<div class="gh"><span class="sw big" style="background:#${esc(x.it.rgb)}"></span><b>${cnLong(x.it.color)}</b></div>`; } out += rowHTML(x); } return out; };
-  const shown = onP.filter(x => !hideDone || !x.it.done).sort(sorter);
+  if (boxColor.box !== box) boxColor = { box, color: null };
+  const sel = boxColor.color, cpart = new Map();
+  for (const x of onP) { if (!cpart.has(x.it.part)) cpart.set(x.it.part, []); cpart.get(x.it.part).push(x); }
+  const cblocks = [...cpart].map(([part, xs]) => ({ part, name: xs[0].it.name, cs: colorNeeds(xs) })).filter(b => b.cs.length).sort((a, b) => a.part.localeCompare(b.part));
+  if (cblocks.length) {
+    const nc = new Set(cblocks.flatMap(b => b.cs.map(c => c.color))).size;
+    h += `<h3 class="sec">Gesuchte Farben</h3><p class="mut" style="margin:0 0 6px;font-size:14px">${nc === 1 ? 'Nur diese eine Farbe wird gebraucht.' : 'Nur diese Farben werden gebraucht. Antippen zeigt nur diese Farbe.'} Alle anderen Farben bleiben im Kästchen.</p>`;
+    for (const b of cblocks) h += `${cblocks.length > 1 ? `<div class="mut" style="font-size:13px;margin:8px 0 4px"><b>${esc(b.part)}</b> · ${esc(b.name)}</div>` : ''}<div class="cgrid">${b.cs.map(c => colorCard(c, `data-a="bc" data-c="${esc(c.color)}"`, c.color === sel)).join('')}</div>`;
+    if (sel) h += `<div class="row2" style="margin:8px 0 0"><button data-a="bc" data-c="">Alle Farben zeigen</button></div>`;
+  }
+  const shown = onP.filter(x => (!hideDone || !x.it.done) && (!sel || x.it.color === sel)).sort(sorter);
   if (!shown.length) h += `<p class="empty">${onP.length ? 'Für die Plätze ist aus diesem Kästchen alles verteilt.' : act ? 'Kein Set auf den Plätzen braucht etwas aus diesem Kästchen.' : 'Kein offenes Set braucht etwas aus diesem Kästchen.'}</p>`;
   h += group(shown);
   const offOpen = offP.filter(x => !x.it.done);
@@ -96,6 +107,8 @@ function vBox(box) {
 }
 
 document.addEventListener('click', async ev => {
+  const bc = ev.target.closest('[data-a="bc"]');
+  if (bc) { boxColor.color = bc.dataset.c && bc.dataset.c !== boxColor.color ? bc.dataset.c : null; render(); return; }
   const el = ev.target.closest('[data-a^="p-"]'); if (!el) return;
   const a = el.dataset.a, p = el.dataset.p;
   if (a === 'p-all') { allSetsInBoxes = !allSetsInBoxes; render(); return; }

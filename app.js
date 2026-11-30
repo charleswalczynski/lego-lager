@@ -1,12 +1,12 @@
 'use strict';
-const VERSION = '3.20';
+const VERSION = '3.21';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Number(n || 0).toLocaleString('de-DE');
 const safeUrl = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '';
-const CN={"Black":"Schwarz","White":"Weiß","Red":"Rot","Blue":"Blau","Yellow":"Gelb","Green":"Grün","Bright Green":"Hellgrün","Light Bluish Gray":"Hellgrau","Dark Bluish Gray":"Dunkelgrau","Light Gray":"Altgrau hell","Dark Gray":"Altgrau dunkel","Tan":"Beige","Dark Tan":"Dunkelbeige","Reddish Brown":"Rotbraun","Brown":"Braun (alt)","Dark Brown":"Dunkelbraun","Orange":"Orange","Lime":"Limette","Dark Red":"Dunkelrot","Dark Blue":"Dunkelblau","Medium Blue":"Mittelblau","Medium Azure":"Azur","Dark Azure":"Dunkelazur","Sand Green":"Sandgrün","Sand Blue":"Sandblau","Dark Green":"Dunkelgrün","Olive Green":"Olivgrün","Pearl Gold":"Perlgold","Flat Silver":"Silber","Medium Nougat":"Nougat","Light Nougat":"Hautfarbe hell","Nougat":"Nougat hell","Bright Pink":"Hellpink","Dark Pink":"Pink","Magenta":"Magenta","Medium Lavender":"Lavendel","Dark Purple":"Dunkellila","Bright Light Orange":"Hellorange","Bright Light Yellow":"Hellgelb","Dark Orange":"Dunkelorange","Trans-Clear":"Transparent","Trans-Red":"Trans-Rot","Trans-Light Blue":"Trans-Hellblau","Trans-Yellow":"Trans-Gelb","Trans-Black":"Trans-Schwarz","Trans-Neon Green":"Trans-Neongrün","Trans-Orange":"Trans-Orange","Trans-Dark Blue":"Trans-Dunkelblau","Trans-Green":"Trans-Grün","Chrome Gold":"Chromgold","Chrome Silver":"Chromsilber","Pearl Dark Gray":"Perlgrau dunkel","Metallic Silver":"Metallic-Silber"};
+const CN={"Black":"Schwarz","White":"Weiß","Red":"Rot","Blue":"Blau","Yellow":"Gelb","Green":"Grün","Bright Green":"Hellgrün","Light Bluish Gray":"Hellgrau","Dark Bluish Gray":"Dunkelgrau","Light Gray":"Altgrau hell","Dark Gray":"Altgrau dunkel","Tan":"Beige","Dark Tan":"Dunkelbeige","Reddish Brown":"Rotbraun","Brown":"Braun (alt)","Dark Brown":"Dunkelbraun","Orange":"Orange","Lime":"Limette","Dark Red":"Dunkelrot","Dark Blue":"Dunkelblau","Medium Blue":"Mittelblau","Medium Azure":"Azur","Dark Azure":"Dunkelazur","Sand Green":"Sandgrün","Sand Blue":"Sandblau","Dark Green":"Dunkelgrün","Olive Green":"Olivgrün","Pearl Gold":"Perlgold","Flat Silver":"Silber","Medium Nougat":"Nougat","Light Nougat":"Hautfarbe hell","Nougat":"Nougat hell","Bright Pink":"Hellpink","Dark Pink":"Pink","Magenta":"Magenta","Medium Lavender":"Lavendel","Dark Purple":"Dunkellila","Coral":"Koralle","Bright Light Orange":"Hellorange","Bright Light Yellow":"Hellgelb","Dark Orange":"Dunkelorange","Trans-Clear":"Transparent","Trans-Red":"Trans-Rot","Trans-Light Blue":"Trans-Hellblau","Trans-Yellow":"Trans-Gelb","Trans-Black":"Trans-Schwarz","Trans-Neon Green":"Trans-Neongrün","Trans-Orange":"Trans-Orange","Trans-Dark Blue":"Trans-Dunkelblau","Trans-Green":"Trans-Grün","Chrome Gold":"Chromgold","Chrome Silver":"Chromsilber","Pearl Dark Gray":"Perlgrau dunkel","Metallic Silver":"Metallic-Silber"};
 const cn = c => CN[c] ? `<span title="${esc(c)}">${CN[c]}</span>` : esc(c);
 const cnLong = c => CN[c] ? `${CN[c]} <span class="mut">(${esc(c)})</span>` : esc(c);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -389,6 +389,48 @@ function colorScale(it) {
   return `<div class="cscale" title="hell → dunkel">${fam.map(c => `<i class="${c.name === it.color ? 'on' : ''}" style="background:#${esc(c.rgb)}"></i>`).join('')}<span>${k + 1}/${fam.length} hell→dunkel</span></div>`;
 }
 
+/* ---------- Gesuchte Farben: welche Farben eines Teils die offenen Sets noch brauchen ---------- */
+function lab(hex) {
+  const n = parseInt(String(hex || '888888').slice(0, 6), 16);
+  const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const r = f(n >> 16 & 255), g = f(n >> 8 & 255), b = f(n & 255);
+  const t = v => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  const x = t((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047), y = t(r * 0.2126 + g * 0.7152 + b * 0.0722), z = t((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+/* Zwei Farben, die man im Keller leicht verwechselt (Abstand im Lab-Farbraum klein) */
+function similarColor(a, b) {
+  if (a.color === b.color) return false;
+  if (/^Trans/i.test(a.color) !== /^Trans/i.test(b.color)) return false;
+  const p = lab(a.rgb), q = lab(b.rgb);
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 30;
+}
+/* Zeilen {s, it, p} → je Farbe: Anzahl offen, wo (Platz oder Beutel), Bild in genau dieser Farbe */
+function colorNeeds(rows) {
+  const m = new Map();
+  for (const { s, it, p } of rows) {
+    if (it.kind === 'fig' || it.done || it.found >= it.qty) continue;
+    const c = m.get(it.color) || { color: it.color, rgb: it.rgb, img: '', n: 0, where: [] };
+    c.n += it.qty - it.found; if (!c.img && it.img) c.img = it.img;
+    const w = p || s.bag || s.num; if (!c.where.includes(w)) c.where.push(w);
+    m.set(it.color, c);
+  }
+  const out = [...m.values()].sort((a, b) => b.n - a.n || a.color.localeCompare(b.color));
+  for (const c of out) { c.where.sort(boxSort); c.like = out.filter(o => similarColor(c, o)).map(o => o.color); }
+  return out;
+}
+function colorCard(c, attrs, sel) {
+  return `<button class="ccard${sel ? ' sel' : ''}" ${attrs}>${c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy">` : '<div class="ph">kein Bild</div>'}<i class="cbar" style="background:#${esc(c.rgb)}"></i>
+    <span class="ct"><b>${CN[c.color] || esc(c.color)}</b>${CN[c.color] ? `<small class="mut">${esc(c.color)}</small>` : ''}
+    <span class="cw"><b>${fmt(c.n)}×</b> ${c.where.map(esc).join(', ')}</span>${c.like.length ? `<span class="clike">ähnlich wie ${c.like.map(x => CN[x] || esc(x)).join(', ')} – genau vergleichen</span>` : ''}</span></button>`;
+}
+/* Alle offenen Stellen desselben Teils (auch Teilevarianten nicht – nur gleiche Nummer) in allen Sets */
+function partRows(part) {
+  const k = norm(part), rows = [];
+  for (const s of Object.values(S.sets)) { if (s.bagged) continue; for (const it of s.items) if (it.kind !== 'fig' && norm(it.part) === k) rows.push({ s, it, p: slotOf(s.num) }); }
+  return rows;
+}
+
 /* Eine Zeile beim Sammeln: großes Bild (antippen = groß), Anzahl, Farbe mit Skala, Knöpfe +1 / −1 / ✓ */
 function itemRow(it, i, attrs, left, line2) {
   return `<div class="it2 ${it.done ? 'done' : ''}"><button class="pimg" data-a="zoom" ${attrs} data-i="${i}" aria-label="Teil groß anzeigen">${left}</button>
@@ -404,12 +446,20 @@ function vColors() {
   }
   return h;
 }
+/* Im großen Bild: in welchen Farben deine offenen Sets dasselbe Teil noch brauchen */
+function zoomColors(it) {
+  if (it.kind === 'fig') return '';
+  const cs = colorNeeds(partRows(it.part)), others = cs.filter(c => c.color !== it.color);
+  if (!others.length) return `<p class="cone">✓ Dieses Teil brauchen deine offenen Sets nur in ${CN[it.color] || esc(it.color)}.</p>`;
+  return `<h3 class="sec">Gesucht in ${cs.length} Farben</h3><div class="cgrid">${cs.sort((a, b) => (b.color === it.color) - (a.color === it.color)).map(c => colorCard(c, 'disabled', c.color === it.color)).join('')}</div>`;
+}
 function showZoom(s, it) {
   const L = locate(it), d = document.createElement('div'); d.className = 'modal';
   d.innerHTML = `<div class="mbox zoom">${it.img ? `<img src="${esc(it.img)}" alt="">` : '<div class="ph" style="height:200px">kein Bild</div>'}
     <div class="q" style="margin-top:8px">${it.found}<small> / ${it.qty}</small> <span class="cname"><span class="sw big" style="background:#${esc(it.rgb)}"></span>${cnLong(it.color)}</span></div>${colorScale(it)}
     <div style="margin:6px 0"><b>${esc(it.part)}</b> · ${esc(it.name)}</div>
     <div class="mut" style="font-size:14px"><span class="bagno">${esc(s.bag || '–')}</span> ${esc(s.name)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Kästchen'}</div>
+    ${zoomColors(it)}
     <div class="row2"><button class="pri" data-m="0">Schließen</button></div></div>`;
   d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-m]')) d.remove(); });
   document.body.appendChild(d);
