@@ -122,7 +122,7 @@ const CAT_DE = { 'Bricks': 'Steine', 'Bricks Curved': 'Steine gebogen', 'Bricks 
 const catName = id => { const n = CAT.cats[id]; return n ? (CAT_DE[n] || n) : 'Ohne Kategorie'; };
 
 /* ---------- Ansicht ---------- */
-let findQ = '', findT = null, galOpen = '';
+let findQ = '', findT = null;
 function fBoxChips(boxes) { return boxes.map(b => `<a class="nr" href="#box/${esc(b)}">${esc(b)}</a>`).join(''); }
 function fRow(e) {
   const nm = e.names[0] || '';
@@ -141,37 +141,93 @@ function fResults() {
   const own = r.filter(e => e.boxes.length).length;
   return `<p class="mut fsum">${own ? `<b>${fmt(own)}</b> davon in deinen Kästchen` : 'Keins davon in deinen Kästchen'}${r.length >= 40 ? ' · genauer suchen für mehr' : ''}</p>` + r.map(fRow).join('');
 }
-// Ohne Suchbegriff: alle belegten Kästchen nach Form, zum Durchblättern mit Bild (ein Feld je Kästchen)
+/* ---------- Tipp-Filter: Form, Größe, Merkmale (ohne Tippen von Text) ---------- */
+// Reine Logik: aus Name(n) und Teilenummer eines Kästchens die Merkmale ableiten
+const FORMS = [
+  ['technic', 'Technic', /technic|liftarm|pneumati|\bbush|buchse|zahnrad|\bgears?\b|^(axle|achse|pin)\b/],
+  ['fliese', 'Fliese', /fliese|\btile/],
+  ['platte', 'Platte', /platte|\bplate|bracket|winkel|jumper|schuessel|\bdish/],
+  ['schraege', 'Schräge', /schraege|slope|\bkeil\b|wedge|dachstein|\barch|\bbogen/],
+  ['stein', 'Stein', /\bsteine?\b|scharnierstein|brick|kegel|\bcone/],
+  ['sonst', 'Sonstiges', /./]
+];
+const SIZES = ['1x1', '1x2', '1x3', '1x4', '1x5+', '2x2', '2x3', '2x4', '2x5+', '3x3+', 'ohne'];
+const FEATS = [
+  ['clip', 'Clip', /clip/], ['griff', 'Griff / Stange', /griff|handle|\bbar\b|stange/], ['loch', 'Loch', /loch|loech|hole/],
+  ['kugel', 'Kugel', /kugel|\bball|socket|pfanne/], ['scharnier', 'Scharnier', /scharnier|hinge|drehscheibe|turntable/], ['rund', 'Rund', /\brund|round|kegel|cone|dome|kuppel|schuessel|dish/],
+  ['gebogen', 'Gebogen', /gebogen|curved|makkaroni|macaroni|\barch|\bbogen/], ['invers', 'Invers', /invers/], ['seitlich', 'Noppen seitlich', /noppen? (an|seitlich)|seitlich.*noppe|studs? on (side|edge|\d)|side studs?|headlight|scroll/], ['winkel', 'Winkel', /winkel|bracket/],
+  ['ecke', 'Ecke / Keil', /ecke|corner|\bkeil|wedge|facet/], ['zaehne', 'Zähne / Krallen', /zaehne|zahn|tooth|teeth|kralle|claw/]
+];
+function fSize(hay) {
+  const m = /(\d+(?:\/\d+)?)x(\d+(?:\/\d+)?)/.exec(hay); if (!m) return 'ohne';
+  let [x, y] = [parseFloat(m[1]), parseFloat(m[2])].sort((a, b) => a - b);
+  if (!x || !y) return 'ohne';
+  if (x === 1) return y <= 4 ? '1x' + y : '1x5+';
+  if (x === 2) return y <= 4 ? '2x' + y : '2x5+';
+  return '3x3+';
+}
+function fAttrs(hay) {
+  const form = FORMS.find(f => f[2].test(hay))[0];
+  return { form, size: fSize(hay), feats: FEATS.filter(f => f[2].test(hay)).map(f => f[0]) };
+}
 function fCat(e, byK) {
   if (e.cat != null) return e.cat;
   for (const k of [e.k + 'b', e.k + 'a', e.k.replace(/[a-z]+$/, ''), ...variantsOf(e.k)]) { const o = byK.get(k); if (o && o.cat != null) return o.cat; }
   return null;
 }
+let fBoxCache = null, fBoxKey = '';
 function fBoxList() {
-  const idx = fBuild(), byK = new Map(idx.map(e => [e.k, e])), B = S.locs.boxes || {}, out = [];
+  const idx = fBuild();
+  if (fBoxCache && fBoxKey === fIndexKey) return fBoxCache;
+  const byK = new Map(idx.map(e => [e.k, e])), B = S.locs.boxes || {}, out = [];
   for (const b in B) {
     const es = splitParts(B[b].parts).map(k => byK.get(k)).filter(Boolean); if (!es.length) continue;
     const e = es.find(x => x.img) || es[0];
-    out.push({ b, name: B[b].name || e.names[0] || e.p, nums: es.map(x => x.p).join(', '), img: e.img, cat: catName(es.map(x => fCat(x, byK)).find(c => c != null)) });
+    // Merkmale aus dem eigenen Namen zuerst (Deutsch), dann Rebrickable-Name
+    const own = fNorm(B[b].name || ''), cat = fNorm(es.map(x => x.names.join(' ')).join(' ') + ' ' + (CAT.cats[es.map(x => fCat(x, byK)).find(c => c != null)] || ''));
+    const a = fAttrs(own + ' ' + cat), a0 = own ? fAttrs(own) : null;
+    if (a0 && a0.form !== 'sonst') a.form = a0.form;
+    if (a0 && a0.size !== 'ohne') a.size = a0.size;
+    out.push({ b, name: B[b].name || e.names[0] || e.p, nums: es.map(x => x.p).join(', '), img: e.img, sets: es.reduce((n, x) => n + x.sets, 0), ...a });
   }
-  return out;
+  fBoxCache = out.sort((x, y) => boxSort(x.b, y.b)); fBoxKey = fIndexKey;
+  return fBoxCache;
+}
+const FF = { form: '', size: '', feats: [] };
+const fPass = (x, f) => (!f.form || x.form === f.form) && (!f.size || x.size === f.size) && f.feats.every(k => x.feats.includes(k));
+function fFilterUI() {
+  const all = fBoxList(), any = FF.form || FF.size || FF.feats.length;
+  const count = over => all.filter(x => fPass(x, { ...FF, ...over })).length;
+  // Knöpfe ohne Treffer verschwinden, sobald etwas gewählt ist – so bleibt es kurz
+  const chip = (grp, k, label, n, on) => (!n && !on && any) ? '' : `<button class="fc${on ? ' on' : ''}" data-a="f-pick" data-g="${grp}" data-k="${k}">${esc(label)}<small>${fmt(n)}</small></button>`;
+  let h = `<div class="fgrp fforms">${FORMS.map(([k, l]) => chip('form', k, l, count({ form: k }), FF.form === k)).join('')}</div>`;
+  h += `<div class="fgrp fsizes">${SIZES.map(k => chip('size', k, k === 'ohne' ? 'ohne Maß' : k.replace('x', '×'), count({ size: k }), FF.size === k)).join('')}</div>`;
+  if (any) h += `<div class="fgrp ffeats">${FEATS.map(([k, l]) => { const on = FF.feats.includes(k); return chip('feat', k, l, count({ feats: on ? FF.feats : [...FF.feats, k] }), on); }).join('')}</div>`;
+  return h;
 }
 function fGallery() {
-  const list = fBoxList();
-  if (!list.length) return '<p class="empty">Noch keine Kästchenliste geladen (Mehr → Kästchenliste).</p>';
-  const g = {};
-  for (const x of list) (g[x.cat] ??= []).push(x);
-  const keys = Object.keys(g).sort((a, b) => (a === 'Ohne Kategorie') - (b === 'Ohne Kategorie') || g[b].length - g[a].length || a.localeCompare(b, 'de'));
-  return `<h3 class="sec">Deine ${fmt(list.length)} belegten Kästchen nach Form</h3>` + keys.map(k => `<details class="gal"${galOpen === k ? ' open' : ''} data-g="${esc(k)}"><summary>${esc(k)} <span class="mut">${fmt(g[k].length)}</span></summary><div class="ggrid">${galOpen === k ? fTiles(g[k]) : ''}</div></details>`).join('');
+  const all = fBoxList();
+  if (!all.length) return '<p class="empty">Noch keine Kästchenliste geladen (Mehr → Kästchenliste).</p>';
+  const list = all.filter(x => fPass(x, FF)), any = FF.form || FF.size || FF.feats.length;
+  return `<div class="seg fsum"><span><b>${fmt(list.length)}</b> ${list.length === 1 ? 'Kästchen' : 'Kästchen'}${any ? '' : ' – tippe Form und Größe an, dann Merkmale'}</span>${any ? '<button class="link" data-a="f-reset">Alles zurücksetzen</button>' : ''}</div><div class="ggrid">${fTiles(list)}</div>`;
 }
-const fTiles = list => list.sort((a, b) => boxSort(a.b, b.b)).map(x => `<a class="gt" href="#box/${esc(x.b)}" title="${esc(x.nums)}">${img(catImg(x.img))}<span class="nr">${esc(x.b)}</span><small>${esc(x.name)}</small></a>`).join('');
+// Kachel: eigenes Kästchenfoto groß (wenn unter „Kästchen prüfen“ geladen), Zeichnung klein in der Ecke
+const fTiles = list => list.map(x => {
+  const ph = typeof rvMain === 'function' && rvMain(x.b);
+  const pic = ph ? `<img data-fph="${esc(ph.id)}" src="${esc(catImg(x.img))}" alt="" loading="lazy">${x.img ? `<img class="ref" src="${esc(catImg(x.img))}" alt="" loading="lazy">` : ''}` : img(catImg(x.img));
+  return `<a class="gt" href="#box/${esc(x.b)}" title="${esc(x.nums)}"><span class="gpic">${pic}</span><span class="nr">${esc(x.b)}</span><small>${esc(x.name)}</small>${x.sets ? '<i class="gneed" title="von offenen Sets gesucht"></i>' : ''}</a>`;
+}).join('');
+function fFillPhotos() {
+  document.querySelectorAll('img[data-fph]').forEach(async el => { try { const u = await rvPhotoURL(el.dataset.fph); if (u) { el.src = u; el.classList.add('own'); } } catch (e) {} });
+}
 
 function vFind() {
   const st = CAT.loading ? `<span id="catprog">${esc(CAT.loading)}</span>`
     : CAT.n ? `Katalog: ${fmt(CAT.n)} Teile, Stand ${new Date(CAT.at).toLocaleDateString('de-DE')} · <button class="link" data-a="f-load">aktualisieren</button>`
     : `<b>Teilekatalog noch nicht geladen.</b> Gesucht wird nur in deiner Kästchenliste. <button class="link" data-a="f-load">Jetzt laden</button> (mit WLAN, ca. 2 Min.)`;
   return `<div class="fsearch"><input id="findq" type="search" placeholder="z. B. 3069 oder fliese 1x2" value="${esc(findQ)}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Teil suchen"></div>
-    <p class="mut fstat">${st}</p><div id="findres">${fResults()}</div>`;
+    <div id="ffilter"${findQ.trim() ? ' hidden' : ''}>${fFilterUI()}</div>
+    <div id="findres">${fResults()}</div><p class="mut fstat">${st}</p>${S.review && S.review.prepared ? '' : '<p class="mut fstat">Tipp: Mit deinen eigenen Kästchenfotos erkennt man die Kacheln schneller. Einmal mit WLAN unter <a href="#review">Kästchen prüfen</a> → Vorbereiten laden.</p>'}`;
 }
 
 /* ---------- Katalog laden (online, einmalig) ---------- */
@@ -208,23 +264,28 @@ async function catLoad() {
 }
 
 /* ---------- Ereignisse ---------- */
+function fRefresh() { const f = $('#ffilter'), r = $('#findres'); if (f) f.innerHTML = fFilterUI(); if (r) r.innerHTML = fResults(); fFillPhotos(); }
 document.addEventListener('input', ev => {
   if (ev.target.id !== 'findq') return;
   findQ = ev.target.value;
   clearTimeout(findT);
   findT = setTimeout(() => {
     const r = $('#findres'); if (r) r.innerHTML = fResults();
+    const f = $('#ffilter'); if (f) f.hidden = !!findQ.trim();
+    fFillPhotos();
   }, 120);
 });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'findq') { ev.preventDefault(); ev.target.blur(); } });
-document.addEventListener('toggle', ev => {
-  const d = ev.target; if (!d.classList || !d.classList.contains('gal')) return;
-  if (d.open) { galOpen = d.dataset.g; const g = d.querySelector('.ggrid'); if (g && !g.children.length) g.innerHTML = fTiles(fBoxList().filter(x => x.cat === galOpen)); }
-  else if (galOpen === d.dataset.g) galOpen = '';
-}, true);
 document.addEventListener('click', ev => {
   const el = ev.target.closest('[data-a^="f-"]'); if (!el) return;
   if (el.dataset.a === 'f-load') catLoad();
+  if (el.dataset.a === 'f-reset') { FF.form = ''; FF.size = ''; FF.feats = []; fRefresh(); }
+  if (el.dataset.a === 'f-pick') {
+    const g = el.dataset.g, k = el.dataset.k;
+    if (g === 'feat') FF.feats = FF.feats.includes(k) ? FF.feats.filter(x => x !== k) : [...FF.feats, k];
+    else FF[g] = FF[g] === k ? '' : k;
+    fRefresh();
+  }
 });
 // erst nach app.js (idb, render) – alle Skripte stehen am Ende von <body>
 addEventListener('DOMContentLoaded', () => catOpen().then(() => { if (route().v === 'find') render(); }));

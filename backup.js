@@ -30,8 +30,7 @@ function vBoxes() {
   const act = activeSlots(), only = act.length && !allSetsInBoxes;
   const need = boxNeeds(only), top = Object.entries(need).sort((a, b) => b[1].n - a[1].n).slice(0, 40);
   const rec = (S.meta.recent || []).slice(0, 8);
-  let h = `<a class="btn pri findgo" href="#find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>Teil suchen – hab ich das schon?</a>`;
-  h += `${moveBar()}<div class="row2"><input id="boxgo" inputmode="numeric" pattern="[0-9]*" placeholder="Kästchen-Nr." autocomplete="off" aria-label="Kästchennummer" style="font-size:22px;font-weight:700;text-align:center"><button class="pri" data-a="boxgo" style="flex:0 0 110px">Öffnen</button></div>`;
+  let h = `${moveBar()}<div class="row2"><input id="boxgo" inputmode="numeric" pattern="[0-9]*" placeholder="Kästchen-Nr." autocomplete="off" aria-label="Kästchennummer" style="font-size:22px;font-weight:700;text-align:center"><button class="pri" data-a="boxgo" style="flex:0 0 110px">Öffnen</button></div>`;
   h += `<div class="row2" style="margin:2px 0 0"><a class="btn" href="#review">Kästchen prüfen (Foto ↔ Teilenummer)</a></div>`;
   h += `<h3 class="sec">Plätze</h3><div class="slots">${SLOTS.map(p => {
     const s = S.sets[S.slots[p]];

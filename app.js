@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.16';
+const VERSION = '3.17';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -267,11 +267,11 @@ function undoBar(v) {
 
 function render() {
   const r = route();
-  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', review: 'box', find: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
-  for (const t of ['sets', 'box', 'scan', 'shop', 'settings']) { const e = $('#t-' + t); e.classList.toggle('on', tab === t); e.toggleAttribute('aria-current', tab === t); }
+  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', review: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
+  for (const t of ['sets', 'box', 'find', 'scan', 'shop', 'settings']) { const e = $('#t-' + t); e.classList.toggle('on', tab === t); e.toggleAttribute('aria-current', tab === t); }
   $('#b-scan').textContent = Object.values(S.scan.items).filter(i => i.status !== 'gespeichert').length || '';
   const n = Object.keys(S.sets).length, set = r.v === 'set' ? S.sets[r.id] : null, it = r.v === 'scanitem' ? S.scan.items[r.id] : null;
-  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') || lastFrom === '#find' ? lastFrom : '#box', find: '#box', scanitem: '#scan', slot: '#box', colors: lastFrom && lastFrom !== '#colors' ? lastFrom : '#settings', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
+  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') || lastFrom === '#find' ? lastFrom : '#box', scanitem: '#scan', slot: '#box', colors: lastFrom && lastFrom !== '#colors' ? lastFrom : '#settings', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
   const bk = $('#back'); bk.hidden = !back; if (back) bk.href = back;
   $('#title').textContent = {
     sets: n ? `Sets (${n})` : 'Sets', set: set ? (set.bag ? 'Beutel ' + set.bag : set.num) : 'Set', box: 'Kästchen ' + r.id, boxes: 'Kästchen', find: 'Teil suchen',
@@ -294,6 +294,7 @@ function render() {
   else m.innerHTML = vSets();
   if (r.v === 'scan' || r.v === 'scanitem') fillPhotos();
   if (r.v === 'review') rvFill();
+  if (r.v === 'find') fFillPhotos();
   document.body.dataset.v = r.v;
   undoBar(r.v);
 }
