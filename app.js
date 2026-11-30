@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.10';
+const VERSION = '3.11';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -482,7 +482,7 @@ function labelsFor(r) {
   return printNew ? list.filter(s => !s.printed) : list;
 }
 function vPrint(id) {
-  const r = route(), sets = labelsFor(r), size = S.settings.label || 'a5', per = size === 'a5' ? 2 : 4;
+  const r = route(), sets = labelsFor(r), size = S.settings.label || 'a6', per = size === 'a5' ? 2 : 4;
   let h = `<div class="noprint">
   <div class="row2"><select id="lsize" aria-label="Format"><option value="a5" ${size === 'a5' ? 'selected' : ''}>A5 – 2 pro A4-Blatt</option><option value="a6" ${size === 'a6' ? 'selected' : ''}>A6 – 4 pro A4-Blatt</option></select></div>`;
   if (!r.id) h += `<div class="row2"><button data-a="pnew">${printNew ? 'Zeigt: nur noch nicht gedruckte' : 'Zeigt: alle Sets'} (umschalten)</button></div>`;
