@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.8';
+const VERSION = '3.9';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -236,6 +236,7 @@ function route() {
   if (h === 'box') return { v: 'boxes' };
   if (h === 'ruler') return { v: 'ruler' };
   if (h === 'review') return { v: 'review' };
+  if (h === 'colors') return { v: 'colors' };
   if (h.startsWith('slot/')) return { v: 'slot', id: h.slice(5) };
   if (h === 'scan') return { v: 'scan' };
   if (h === 'print') return { v: 'print' };
@@ -268,11 +269,11 @@ function render() {
   for (const t of ['sets', 'box', 'scan', 'shop', 'settings']) { const e = $('#t-' + t); e.classList.toggle('on', tab === t); e.toggleAttribute('aria-current', tab === t); }
   $('#b-scan').textContent = Object.values(S.scan.items).filter(i => i.status !== 'gespeichert').length || '';
   const n = Object.keys(S.sets).length, set = r.v === 'set' ? S.sets[r.id] : null, it = r.v === 'scanitem' ? S.scan.items[r.id] : null;
-  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') ? lastFrom : '#box', scanitem: '#scan', slot: '#box', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
+  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') ? lastFrom : '#box', scanitem: '#scan', slot: '#box', colors: lastFrom && lastFrom !== '#colors' ? lastFrom : '#settings', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
   const bk = $('#back'); bk.hidden = !back; if (back) bk.href = back;
   $('#title').textContent = {
     sets: n ? `Sets (${n})` : 'Sets', set: set ? (set.bag ? 'Beutel ' + set.bag : set.num) : 'Set', box: 'Kästchen ' + r.id, boxes: 'Kästchen',
-    scan: 'Erfassen', scanitem: it ? 'Kästchen ' + it.box : 'Erfassen', shop: 'Einkauf', settings: 'Mehr', print: 'Etiketten', ruler: 'Lineal', review: 'Kästchen prüfen', slot: 'Platz ' + r.id
+    scan: 'Erfassen', scanitem: it ? 'Kästchen ' + it.box : 'Erfassen', shop: 'Einkauf', settings: 'Mehr', print: 'Etiketten', ruler: 'Lineal', review: 'Kästchen prüfen', colors: 'Farben', slot: 'Platz ' + r.id
   }[r.v];
   const m = $('#main');
   if (r.v === 'settings') m.innerHTML = vSettings();
@@ -283,6 +284,7 @@ function render() {
   else if (r.v === 'boxes') m.innerHTML = vBoxes();
   else if (r.v === 'ruler') m.innerHTML = vRuler();
   else if (r.v === 'review') m.innerHTML = vReview();
+  else if (r.v === 'colors') m.innerHTML = vColors();
   else if (r.v === 'slot') m.innerHTML = /^P\d+$/.test(r.id) ? vSlot(r.id) : '<p class="empty">Platz nicht gefunden.</p>';
   else if (r.v === 'print') m.innerHTML = vPrint(r.id);
   else if (r.v === 'set') m.innerHTML = set ? vSet(set) : '<p class="empty">Set nicht gefunden.</p>';
@@ -323,9 +325,69 @@ function vSets() {
   return h + `<div class="row2" style="margin-top:16px"><button data-a="toggleadd">${open ? 'Hinzufügen schließen' : '+ Sets hinzufügen'}</button><a class="btn" href="#print">Etiketten drucken</a></div>`;
 }
 
-function itemRow(it, i, attrs, left, line2) {
-  return `<div class="it ${it.done ? 'done' : ''}"><div class="tap" data-a="inc" ${attrs} data-i="${i}">${left}<div><div class="q">${it.found}<small> / ${it.qty}</small> <span class="nm" style="font-size:14px;font-weight:500"><span class="sw" style="background:#${esc(it.rgb)}"></span>${cn(it.color)}</span></div><div class="nm mut">${line2}</div></div></div><div class="side"><button data-a="dec" ${attrs} data-i="${i}" aria-label="ein Stück weniger">−1</button><button class="fz" data-a="done" ${attrs} data-i="${i}" aria-label="${it.done ? 'Wieder öffnen' : 'Als fertig markieren'}">${it.done ? '↺' : '✓'}</button></div></div>`;
+/* ---------- Farbskala: alle Farben deiner Sets, nach Familie, hell → dunkel ---------- */
+function hsl(hex) {
+  const n = parseInt(String(hex || '888888').slice(0, 6), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  let h = 0; if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s, l };
 }
+const FAMILIES = [['grau', 'Schwarz, Grau, Weiß'], ['braun', 'Braun, Beige'], ['rot', 'Rot'], ['orange', 'Orange'], ['gelb', 'Gelb'], ['gruen', 'Grün'], ['tuerkis', 'Türkis'], ['blau', 'Blau'], ['lila', 'Lila'], ['pink', 'Pink'], ['trans', 'Transparent'], ['spezial', 'Metallic, Perlmutt, Glitzer']];
+function family(name, hex) {
+  if (/^Trans/i.test(name)) return 'trans';
+  if (/Chrome|Metallic|Pearl|Glitter|Speckle|Satin|Glow/i.test(name)) return 'spezial';
+  const { h, s, l } = hsl(hex);
+  if (s < 0.12 || l < 0.1 || l > 0.94) return 'grau';
+  if (h >= 15 && h < 55 && (l < 0.42 || s < 0.5 || (s < 0.75 && l > 0.6))) return 'braun';
+  if (h < 12 || h >= 340) return 'rot';
+  if (h < 40) return 'orange'; if (h < 66) return 'gelb'; if (h < 170) return 'gruen'; if (h < 200) return 'tuerkis'; if (h < 255) return 'blau'; if (h < 290) return 'lila';
+  return 'pink';
+}
+let famCache = { key: '', map: {} };
+function families() {
+  const key = Object.keys(S.sets).length + ':' + Object.values(S.sets).reduce((a, s) => a + s.items.length, 0);
+  if (famCache.key === key) return famCache.map;
+  const seen = {};
+  for (const s of Object.values(S.sets)) for (const it of s.items) if (it.color && !seen[it.color]) seen[it.color] = it.rgb || '888888';
+  const map = {};
+  for (const [name, rgb] of Object.entries(seen)) (map[family(name, rgb)] ??= []).push({ name, rgb, l: hsl(rgb).l });
+  for (const f in map) map[f].sort((x, y) => y.l - x.l);
+  return (famCache = { key, map }).map;
+}
+function colorScale(it) {
+  const fam = families()[family(it.color, it.rgb)] || [];
+  if (fam.length < 2) return '';
+  const k = fam.findIndex(c => c.name === it.color);
+  return `<div class="cscale" title="hell → dunkel">${fam.map(c => `<i class="${c.name === it.color ? 'on' : ''}" style="background:#${esc(c.rgb)}"></i>`).join('')}<span>${k + 1}/${fam.length} hell→dunkel</span></div>`;
+}
+
+/* Eine Zeile beim Sammeln: großes Bild (antippen = groß), Anzahl, Farbe mit Skala, Knöpfe +1 / −1 / ✓ */
+function itemRow(it, i, attrs, left, line2) {
+  return `<div class="it2 ${it.done ? 'done' : ''}"><button class="pimg" data-a="zoom" ${attrs} data-i="${i}" aria-label="Teil groß anzeigen">${left}</button>
+    <div class="pinfo"><div class="q">${it.found}<small> / ${it.qty}</small> <span class="cname"><span class="sw" style="background:#${esc(it.rgb)}"></span>${cn(it.color)}</span></div>${colorScale(it)}<div class="nm mut">${line2}</div></div>
+    <div class="acts"><button class="plus" data-a="inc" ${attrs} data-i="${i}" ${it.done ? 'disabled' : ''} aria-label="ein Stück mehr">+1</button><button data-a="dec" ${attrs} data-i="${i}" aria-label="ein Stück weniger">−1</button><button class="fz" data-a="done" ${attrs} data-i="${i}" aria-label="${it.done ? 'Wieder öffnen' : 'Als fertig markieren'}">${it.done ? '↺' : '✓'}</button></div></div>`;
+}
+function vColors() {
+  const map = families();
+  let h = '<p class="mut" style="font-size:14px">Alle Farben deiner Sets, je Familie von hell nach dunkel. Bildschirm und Licht verfälschen Farben – verlass dich auf die Reihenfolge, nicht auf den genauen Ton.</p>';
+  for (const [f, label] of FAMILIES) {
+    const list = map[f]; if (!list || !list.length) continue;
+    h += `<h3 class="sec">${esc(label)} (${list.length})</h3><div class="ctab">${list.map(c => `<div><i style="background:#${esc(c.rgb)}"></i><span><b>${CN[c.name] || esc(c.name)}</b>${CN[c.name] ? `<br><span class="mut">${esc(c.name)}</span>` : ''}</span></div>`).join('')}</div>`;
+  }
+  return h;
+}
+function showZoom(s, it) {
+  const L = locate(it), d = document.createElement('div'); d.className = 'modal';
+  d.innerHTML = `<div class="mbox zoom">${it.img ? `<img src="${esc(it.img)}" alt="">` : '<div class="ph" style="height:200px">kein Bild</div>'}
+    <div class="q" style="margin-top:8px">${it.found}<small> / ${it.qty}</small> <span class="cname"><span class="sw big" style="background:#${esc(it.rgb)}"></span>${cnLong(it.color)}</span></div>${colorScale(it)}
+    <div style="margin:6px 0"><b>${esc(it.part)}</b> · ${esc(it.name)}</div>
+    <div class="mut" style="font-size:14px"><span class="bagno">${esc(s.bag || '–')}</span> ${esc(s.name)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Kästchen'}</div>
+    <div class="row2"><button class="pri" data-m="0">Schließen</button></div></div>`;
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-m]')) d.remove(); });
+  document.body.appendChild(d);
+}
+
 function vSet(s) {
   const t = tot(s), g = fnd(s), st = status(s);
   const groups = new Map();
@@ -399,7 +461,7 @@ function vSettings() {
   <p style="margin:4px 0">${l.updated ? `Stand ${esc(tm(l.updated))} · ${fmt(Object.values(l.boxes || {}).filter(b => b.parts).length)} Kästchen belegt` : 'Noch nicht geladen'}</p>
   <div class="row2"><button data-a="locs">Jetzt laden</button></div>
   <h3 class="sec">Werkzeuge</h3>
-  <div class="row2"><a class="btn" href="#review">Kästchen prüfen</a><a class="btn" href="#ruler">Lineal für Längen</a></div>
+  <div class="row2"><a class="btn" href="#review">Kästchen prüfen</a><a class="btn" href="#ruler">Lineal für Längen</a><a class="btn" href="#colors">Farbtafel</a></div>
   <h3 class="sec">Offline</h3>
   <div class="row2"><button data-a="imgs">Bilder aller Sets laden</button></div><p class="mut" id="imgprog" style="margin:0">Einmal mit WLAN, damit im Keller alle Teilebilder da sind.</p>
   <details ${conf ? '' : 'open'}><summary>Verbindungen</summary>
@@ -508,13 +570,15 @@ document.addEventListener('click', async ev => {
   if (a === 'redo') return histStep(hist.redo, hist.undo, true);
   if (r.v === 'set' || (r.v === 'box' && el.dataset.s)) {
     const s = r.v === 'set' ? S.sets[r.id] : S.sets[el.dataset.s]; if (!s) return;
-    if (r.v === 'box' && !['inc', 'dec', 'done'].includes(a)) return;
+    if (r.v === 'box' && !['inc', 'dec', 'done', 'zoom'].includes(a)) return;
     if (a === 'bag' || a === 'unbag') { s.bagged = a === 'bag'; save('sets'); const sp = s.bagged && slotOf(s.num); if (sp) { delete S.slots[sp]; save('slots'); toast(`${sp} ist wieder frei`); } render(); return; }
     if (a === 'del') { if (armed !== 'del') { armed = 'del'; render(); return; } delete S.sets[s.num]; armed = null; save('sets'); location.hash = '#sets'; toast('Set gelöscht'); return; }
     const it = s.items[+el.dataset.i]; if (!it) return;
     const before = { found: it.found, done: it.done };
     if (a === 'inc') { if (it.done) return; it.found = Math.min(it.qty, it.found + 1); if (it.found >= it.qty) it.done = true; }
     if (a === 'dec') { it.found = Math.max(0, it.found - 1); it.done = false; }
+    if (a === 'zoom') { showZoom(s, it); return; }
+    if (a === 'done' && !it.done && it.found < it.qty && !await ask(`<h3>Als fertig markieren?</h3><p>${esc(it.part)} ${cn(it.color)} – <b>${it.found} von ${it.qty}</b> gefunden.</p><p class="mut" style="font-size:14px">Die fehlenden ${it.qty - it.found} kommen auf die Einkaufsliste. Rückgängig geht jederzeit mit ↺.</p>`, 'Fertig')) return;
     if (a === 'done') { it.done = !it.done; if (it.done && it.found < it.qty) toast(`${it.qty - it.found}× auf die Einkaufsliste`); }
     if (before.found !== it.found || before.done !== it.done) {
       hist.undo.push({ s: s.num, i: +el.dataset.i, before, after: { found: it.found, done: it.done }, label: `${s.bag || s.num} · ${it.part} ${CN[it.color] || it.color}` });

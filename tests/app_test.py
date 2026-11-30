@@ -132,12 +132,32 @@ async def main():
         await pg.click('[data-a="v-sync"]'); await W(150); await pg.click('.modal [data-m="1"]'); await W(600)
         check('Prüfergebnis als Notiz übernommen', await ev("S.locs.boxes['123'].note === 'Prüfung: falsch – hat Noppen unten' && !!S.review.res['123'].synced && window.__calls.includes('write:123')"), await ev("S.locs.boxes['123']"))
 
+        # Neue Zeilen: +1 als Knopf, ✓ mit Rückfrage, Bild groß, Farbskala
+        await go('#set/6086-1'); await W(200)
+        before = await ev("S.sets['6086-1'].items[1].found")
+        await pg.locator('.it2').nth(1).locator('.pinfo').click(); await W(100)
+        check('Tippen auf die Zeile zählt nicht mehr', await ev("S.sets['6086-1'].items[1].found") == before)
+        await pg.locator('[data-a="zoom"]').first.click(); await W(150)
+        check('Bild groß anzeigen', await pg.locator('.mbox.zoom').count() == 1); await pg.click('.mbox.zoom [data-m="0"]'); await W(100)
+        await ev("S.sets['6086-1'].items[1].found = 0; S.sets['6086-1'].items[1].done = false; render()"); await W(100)
+        await pg.locator('.it2:has-text("3001") [data-a="done"]').click(); await W(150)
+        check('✓ fragt nach', await pg.locator('.modal').count() == 1)
+        await pg.click('.modal [data-m="0"]'); await W(100)
+        check('Abbrechen lässt Zeile offen', await ev("S.sets['6086-1'].items[1].done === false"))
+        fam = await ev("""() => [family('Tan','E4CD9E'), family('Dark Tan','958A73'), family('Reddish Brown','582A12'), family('Lime','BBE90B'), family('Light Bluish Gray','A0A5A9'), family('Trans-Clear','FCFCFC'), family('Dark Red','720E0F'), family('Bright Light Orange','F8BB3D')]""")
+        check('Farbfamilien', fam == ['braun', 'braun', 'braun', 'gruen', 'grau', 'trans', 'rot', 'gelb'], fam)
+        await ev("""() => { S.sets['6075-1'].items.push({ id: 'g1', kind: 'part', part: '3001', name: 'x', img: '', color: 'Lime', rgb: 'BBE90B', bl: [], qty: 1, found: 0, done: false }, { id: 'g2', kind: 'part', part: '3001', name: 'x', img: '', color: 'Green', rgb: '237841', bl: [], qty: 1, found: 0, done: false }); save('sets'); }""")
+        await go('#set/6075-1'); await W(200)
+        check('Farbskala in der Zeile', await pg.locator('.cscale i.on').count() >= 2)
+        await go('#colors'); await W(150)
+        check('Farbtafel', 'Grün' in await pg.inner_text('main'))
+
         # Lineal
         await go('#ruler'); await W(150); await pg.click('[data-a="r-cal"]'); await pg.click('[data-a="r-plus2"]'); await pg.click('[data-a="r-cal"]'); await W(100)
         check('Lineal kalibrieren', await ev('S.settings.pxmm > 6'))
 
         # Alle Ansichten rendern fehlerfrei
-        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review']:
+        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors']:
             await go(h); await W(120)
         check('Keine JavaScript-Fehler', not errs, errs[:3])
         await b.close()

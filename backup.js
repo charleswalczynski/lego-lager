@@ -82,8 +82,7 @@ function vBox(box) {
     if (L.boxes.length > 1) extra.push('auch ' + L.boxes.filter(b => b !== box).map(esc).join(', '));
     if (L.fuzzy) extra.push(L.via ? `Variante prüfen (${esc(L.via)})` : 'Variante prüfen');
     const left = p ? `<span class="slotbig">${esc(p)}</span>` : `<span class="bagbig">${esc(s.bag || '–')}</span>`;
-    return `<div class="it ${it.done ? 'done' : ''}"><div class="tap" data-a="inc" data-s="${esc(s.num)}" data-i="${i}">${left}<div><div class="q">${it.found}<small> / ${it.qty}</small></div><div class="nm mut">${p ? `<b>${esc(s.bag || '')}</b> · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}</div></div></div>
-      <div class="side"><button data-a="dec" data-s="${esc(s.num)}" data-i="${i}" aria-label="ein Stück weniger">−1</button><button class="fz" data-a="done" data-s="${esc(s.num)}" data-i="${i}" aria-label="${it.done ? 'Wieder öffnen' : 'Als fertig markieren'}">${it.done ? '↺' : '✓'}</button></div></div>`;
+    return itemRow(it, i, `data-s="${esc(s.num)}"`, left, `${p ? `<b>${esc(s.bag || '')}</b> · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}`);
   };
   const group = list => { let out = '', last = null; for (const x of list) { if (x.it.color !== last) { last = x.it.color; out += `<div class="gh"><span class="sw big" style="background:#${esc(x.it.rgb)}"></span><b>${cnLong(x.it.color)}</b></div>`; } out += rowHTML(x); } return out; };
   const shown = onP.filter(x => !hideDone || !x.it.done).sort(sorter);
