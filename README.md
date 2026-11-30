@@ -52,7 +52,9 @@ Das Skript prüft vor jedem Schreiben, ob die Zeile noch so aussieht wie erwarte
 - **Kästchen umziehen** (auch offline): Kästchen öffnen → **Umziehen** → neue Nummer. Ziel frei: Umzug, altes Kästchen wird frei. Ziel belegt: **Zusammenlegen** oder **Tauschen**. Gilt sofort auf dem iPhone; die Tabelle (beide Zeilen, Protokoll, Fotos `<Nr>.jpg` umbenannt) wird direkt mit geändert, offline später über **Übernehmen**. Braucht Skript v6.
 - **Plätze P1–P12**: Sammelkästchen vor dir, je ein Set. Tab **Kästchen** → Platz antippen → Set wählen.
 - **Suchen** (eigener Tab, offline): Form, Größe und Merkmale antippen → Bildkacheln der passenden Kästchen (eigenes Foto, wenn unter „Kästchen prüfen“ vorbereitet). Alternativ Nummer oder Name tippen → „Hast du in Kästchen X“, sonst ähnliche Varianten oder „nicht in deinen Kästchen“. Einmal mit WLAN „Teilekatalog laden“ (Rebrickable, alle Teile ohne Drucke, ca. 2 Min.; Bilder der eigenen Teile werden offline gespeichert).
-- **Kästchen-Ansicht**: Schublade holen, Nummer öffnen, auf die Plätze verteilen (Knöpfe +1 / −1 / ✓, Rückgängig unten). „Am meisten gesucht“ sagt, welche Schublade als Nächstes lohnt.
+- **Jetzt** (erster Tab, Startbildschirm): zeigt groß das nächste Kästchen im Durchgang, Fortschritt und was danach kommt; ohne belegte Plätze den Knopf „Plätze vorschlagen“.
+- **Kästchen-Ansicht**: Schublade holen, Nummer öffnen, **Farbe für Farbe verteilen**: oben die Farbe (Bild, Farbfeld, Anzahl), darunter „Wohin“ mit Platz und Stückzahl, unten ein Knopf „Alle N verteilt ✓“ → nächste Farbe (‹ / › blättern, Farbpunkte springen, ↶ Rückgängig). „Alle Zeilen als Liste“ schaltet auf die alte Ansicht mit +1 / −1 / ✓.
+- **✓** heißt „alle vorhanden“ (ohne Rückfrage, Rückgängig unten). **✓ lange drücken**: Anzahl einstellen, Rest auf die Einkaufsliste oder später suchen. Die Einkaufsliste liegt jetzt unter **Mehr**.
 - Platz voll oder Set fertig: in den Beutel kippen → Platz freigeben. Fertiges Set: „Als eingebeutelt markieren“.
 
 ---

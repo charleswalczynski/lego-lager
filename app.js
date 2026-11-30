@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.24';
+const VERSION = '3.25';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -231,19 +231,45 @@ function status(s) {
   return fnd(s) || s.items.some(i => i.done) ? 'in Arbeit' : 'offen';
 }
 
-/* ✓ bei fehlenden Stücken: alle vorhanden oder Rest auf die Einkaufsliste */
-function askDone(it) {
-  const miss = it.qty - it.found;
+/* ✓ lange drücken: weniger gefunden → Anzahl einstellen, Rest auf die Einkaufsliste oder später suchen.
+   Ergebnis: { m: 'all' | 'shop' | 'later', n } oder null */
+function askDone(it, where) {
+  let n = it.found >= it.qty ? Math.max(0, it.qty - 1) : it.found;
+  const t0 = Date.now();
   return new Promise(res => {
     const d = document.createElement('div'); d.className = 'modal';
-    d.innerHTML = `<div class="mbox"><h3>Zeile abschließen</h3><p>${esc(it.part)} ${cn(it.color)} – bisher <b>${it.found} von ${it.qty}</b> gezählt.</p>
-      <button class="pri wide" data-m="all">Alle ${it.qty} vorhanden</button>
-      <button class="wide" data-m="shop">${it.found} gefunden, ${miss} auf die Einkaufsliste</button>
-      <div class="row2"><button data-m="0">Abbrechen</button></div></div>`;
-    d.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; e.stopPropagation(); d.remove(); res(b.dataset.m === '0' ? null : b.dataset.m); });
+    const paint = () => {
+      const miss = it.qty - n;
+      d.innerHTML = `<div class="mbox"><h3>Wie viele gefunden?</h3><p>${esc(it.part)} ${cn(it.color)}${where ? ` · ${where}` : ''} – gebraucht <b>${it.qty}</b>.</p>
+        <div class="cnt3"><button data-m="minus" aria-label="eins weniger" ${n <= 0 ? 'disabled' : ''}>−</button><b>${n}</b><button data-m="plus" aria-label="eins mehr" ${n >= it.qty ? 'disabled' : ''}>+</button></div>
+        ${n < it.qty ? `<button class="pri wide" data-m="shop">${n} gefunden, ${miss} auf die Einkaufsliste</button>
+        <button class="wide" data-m="later">${n} gefunden, Rest später suchen</button>` : `<button class="pri wide" data-m="all">Alle ${it.qty} vorhanden</button>`}
+        <div class="row2"><button data-m="0">Abbrechen</button></div></div>`;
+    };
+    paint();
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-m]'); if (!b) return; e.stopPropagation();
+      if (Date.now() - t0 < 350) return; // Finger vom langen Drücken
+      const m = b.dataset.m;
+      if (m === 'minus' || m === 'plus') { n = Math.max(0, Math.min(it.qty, n + (m === 'plus' ? 1 : -1))); paint(); return; }
+      d.remove(); res(m === '0' ? null : { m, n });
+    });
     document.body.appendChild(d);
   });
 }
+/* Langes Drücken auf ✓ (ohne iOS-Menü). Kurzes Tippen bleibt ein normaler Klick. */
+(() => {
+  let tm = null, x0 = 0, y0 = 0, el = null;
+  const stop = () => { clearTimeout(tm); tm = null; el = null; };
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-a="done"]'); if (!b || b.disabled) return;
+    el = b; x0 = e.clientX; y0 = e.clientY;
+    tm = setTimeout(() => { const t = el; stop(); if (!t || !t.isConnected) return; t._skip = Date.now() + 1500; t.dataset.long = '1'; t.click(); if (navigator.vibrate) navigator.vibrate(15); }, 550);
+  });
+  document.addEventListener('pointermove', e => { if (tm && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop(); });
+  for (const t of ['pointerup', 'pointercancel', 'scroll']) document.addEventListener(t, () => { if (tm) stop(); }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest('[data-a="done"]')) e.preventDefault(); });
+})();
 
 /* ---------- Ansichten ---------- */
 function route() {
@@ -262,13 +288,18 @@ function route() {
   if (h.startsWith('slot/')) return { v: 'slot', id: h.slice(5) };
   if (h === 'scan') return { v: 'scan' };
   if (h === 'print') return { v: 'print' };
-  if (h === 'shop' || h === 'settings') return { v: h };
-  return { v: 'sets' };
+  if (h === 'shop' || h === 'settings' || h === 'sets') return { v: h };
+  return { v: 'now' };
 }
 /* Rückgängig / Wiederholen fürs Einsortieren (gilt für diese Sitzung) */
 const hist = { undo: [], redo: [] };
 function histStep(from, to, useAfter) {
   const c = from.pop(); if (!c) return;
+  if (c.multi) {
+    for (const x of c.multi) { const t = S.sets[x.s] && S.sets[x.s].items[x.i]; if (t) { const v = useAfter ? x.after : x.before; t.found = v.found; t.done = v.done; } }
+    to.push(c); save('sets'); render();
+    toast(`${useAfter ? 'Wiederholt' : 'Rückgängig'}: ${c.label}`); return;
+  }
   const s = S.sets[c.s], it = s && s.items[c.i];
   if (s && c.all) {
     c.all.forEach(x => { const t = s.items[x.i]; if (t) { const v = useAfter ? x.after : x.before; t.found = v.found; t.done = v.done; } });
@@ -292,14 +323,14 @@ function undoBar(v) {
 
 function render() {
   const r = route();
-  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', plan: 'box', wave: 'box', review: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
-  for (const t of ['sets', 'box', 'find', 'scan', 'shop', 'settings']) { const e = $('#t-' + t); e.classList.toggle('on', tab === t); e.toggleAttribute('aria-current', tab === t); }
+  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', plan: 'box', wave: 'box', review: 'box', scanitem: 'scan', ruler: 'scan', shop: 'settings' }[r.v] || r.v;
+  for (const t of ['now', 'sets', 'box', 'find', 'scan', 'settings']) { const e = $('#t-' + t); e.classList.toggle('on', tab === t); e.toggleAttribute('aria-current', tab === t); }
   $('#b-scan').textContent = Object.values(S.scan.items).filter(i => i.status !== 'gespeichert').length || '';
   const n = Object.keys(S.sets).length, set = r.v === 'set' ? S.sets[r.id] : null, it = r.v === 'scanitem' ? S.scan.items[r.id] : null;
-  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') || lastFrom === '#find' ? lastFrom : '#box', plan: '#box', wave: '#box', scanitem: '#scan', slot: '#box', colors: lastFrom && lastFrom !== '#colors' ? lastFrom : '#settings', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
+  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') || lastFrom === '#find' ? lastFrom : ['', '#', '#now'].includes(lastFrom) ? '#now' : '#box', shop: '#settings', plan: '#box', wave: '#box', scanitem: '#scan', slot: '#box', colors: lastFrom && lastFrom !== '#colors' ? lastFrom : '#settings', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
   const bk = $('#back'); bk.hidden = !back; if (back) bk.href = back;
   $('#title').textContent = {
-    sets: n ? `Sets (${n})` : 'Sets', set: set ? (set.bag ? 'Beutel ' + set.bag : set.num) : 'Set', box: 'Kästchen ' + r.id, boxes: 'Kästchen', find: 'Teil suchen',
+    now: 'Jetzt', sets: n ? `Sets (${n})` : 'Sets', set: set ? (set.bag ? 'Beutel ' + set.bag : set.num) : 'Set', box: 'Kästchen ' + r.id, boxes: 'Kästchen', find: 'Teil suchen',
     scan: 'Erfassen', scanitem: it ? 'Kästchen ' + it.box : 'Erfassen', shop: 'Einkauf', settings: 'Mehr', print: 'Etiketten', ruler: 'Lineal', review: 'Kästchen prüfen', colors: 'Farben', slot: 'Platz ' + r.id, plan: 'Plätze vorschlagen', wave: 'Durchgang'
   }[r.v];
   const m = $('#main');
@@ -318,11 +349,14 @@ function render() {
   else if (r.v === 'slot') m.innerHTML = /^P\d+$/.test(r.id) ? vSlot(r.id) : '<p class="empty">Platz nicht gefunden.</p>';
   else if (r.v === 'print') m.innerHTML = vPrint(r.id);
   else if (r.v === 'set') m.innerHTML = set ? vSet(set) : '<p class="empty">Set nicht gefunden.</p>';
-  else m.innerHTML = vSets();
+  else if (r.v === 'sets') m.innerHTML = vSets();
+  else m.innerHTML = vNow();
   if (r.v === 'scan' || r.v === 'scanitem') fillPhotos();
   if (r.v === 'review') rvFill();
   if (r.v === 'find') fFillPhotos();
   document.body.dataset.v = r.v;
+  document.body.classList.toggle('stepping', !!m.querySelector('.stbar'));
+  { const d = m.querySelector('.stepdots .on'); if (d) d.parentNode.scrollLeft = d.offsetLeft - 60; }
   undoBar(r.v);
 }
 const img = (u, cls = '') => u ? `<img src="${esc(u)}" alt="" loading="lazy" class="${cls}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'kein Bild'}))">` : '<div class="ph">kein Bild</div>';
@@ -519,7 +553,7 @@ function shopItems() {
 }
 function vShop() {
   const L = shopItems();
-  if (!L.length) return '<p class="empty">Nichts zu kaufen. Teile landen hier, wenn du bei ✓ „… auf die Einkaufsliste“ wählst.</p>';
+  if (!L.length) return '<p class="empty">Nichts zu kaufen. Teile landen hier, wenn du ✓ lange drückst und „… auf die Einkaufsliste“ wählst.</p>';
   const total = L.reduce((a, x) => a + x.n, 0);
   let h = `<p class="mut">${fmt(total)} Teile in ${fmt(L.length)} Positionen</p>
   <div class="row2"><button class="pri" data-a="share">Liste teilen</button><button data-a="cpxml">BrickLink-XML</button><button data-a="cpcsv">Rebrickable-CSV</button></div><div id="out"></div>`;
@@ -534,7 +568,8 @@ function vShop() {
 
 function vSettings() {
   const l = S.locs, lb = S.meta.lastBackup, conf = S.settings.key && (S.settings.scriptUrl || S.settings.sheetId);
-  return `${scriptWarn()}<h3 class="sec" style="margin-top:6px">Sicherung</h3>
+  const nShop = shopItems().reduce((a, x) => a + x.n, 0);
+  return `${scriptWarn()}<div class="row2" style="margin:4px 0 0"><a class="btn" href="#shop">Einkaufsliste${nShop ? ` (${fmt(nShop)} Teile)` : ''}</a></div><h3 class="sec" style="margin-top:14px">Sicherung</h3>
   <p style="margin:4px 0">${lb ? `Zuletzt ${esc(tm(lb.at))} · ${fmt(lb.sets)} Sets` : 'Noch nie gesichert'}${S.meta.changes ? ` · <span class="miss">${fmt(S.meta.changes)} Änderungen offen</span>` : ''}</p>
   <label class="chk" style="margin:8px 0"><input type="checkbox" id="autob" ${S.settings.autoBackup !== false ? 'checked' : ''}> Automatisch sichern, sobald online</label>
   ${S.meta.lastAuto ? `<p class="${S.meta.lastAuto.ok ? 'mut' : 'miss'}" style="font-size:13px;margin:0">Letzte automatische Sicherung ${esc(tm(S.meta.lastAuto.at))}: ${S.meta.lastAuto.ok ? 'ok' : esc(S.meta.lastAuto.err || 'Fehler')}</p>` : ''}
@@ -684,11 +719,18 @@ document.addEventListener('click', async ev => {
     if (a === 'inc') { if (it.done) return; it.found = Math.min(it.qty, it.found + 1); if (it.found >= it.qty) it.done = true; }
     if (a === 'dec') { it.found = Math.max(0, it.found - 1); it.done = false; }
     if (a === 'zoom') { showZoom(s, it); return; }
-    if (a === 'done' && !it.done && it.found < it.qty) {
-      const c = await askDone(it); if (!c) return;
-      if (c === 'all') { it.found = it.qty; it.done = true; }
-      else { it.done = true; toast(`${it.qty - it.found}× auf die Einkaufsliste`); }
-    } else if (a === 'done') it.done = !it.done;
+    if (a === 'done') {
+      const long = el.dataset.long === '1'; delete el.dataset.long;
+      if (!long && el._skip && Date.now() < el._skip) { el._skip = 0; return; } // Klick nach langem Drücken
+      const p = slotOf(s.num), where = esc(p ? `${p} · ${s.bag || ''}` : s.bag || s.num);
+      if (long) {
+        const c = await askDone(it, where); if (!c) return;
+        if (c.m === 'all') { it.found = it.qty; it.done = true; }
+        else if (c.m === 'shop') { it.found = c.n; it.done = true; toast(`${it.qty - it.found}× auf die Einkaufsliste`); }
+        else { it.found = c.n; it.done = false; toast(`${it.found} von ${it.qty} – Rest bleibt offen`); }
+      } else if (it.done) it.done = false;
+      else { it.found = it.qty; it.done = true; toast(`✓ ${it.qty}× ${CN[it.color] || it.color}${p ? ' → ' + p : ''} · weniger? ✓ lange drücken`); }
+    }
     if (before.found !== it.found || before.done !== it.done) {
       hist.undo.push({ s: s.num, i: +el.dataset.i, before, after: { found: it.found, done: it.done }, label: `${s.bag || s.num} · ${it.part} ${CN[it.color] || it.color}` });
       if (hist.undo.length > 200) hist.undo.shift();

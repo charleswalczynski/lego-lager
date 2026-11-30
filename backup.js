@@ -77,8 +77,9 @@ function vBox(box) {
   const parts = new Set(rows.map(x => x.it.part));
   const pic = rows.find(x => x.it.img && !x.L.printed) || rows.find(x => x.it.img);
   const sorter = (a, b) => a.it.color.localeCompare(b.it.color) || (a.p && b.p ? slotSort(a.p, b.p) : bagNo(a.s.bag) - bagNo(b.s.bag)) || a.it.part.localeCompare(b.it.part);
+  const steps = boxMode() === 'steps' && onP.length > 0;
   let h = `${moveBar()}${waveBar(box)}<div class="seth">${pic ? img(pic.it.img) : ''}<div style="flex:1;min-width:0"><h2>${esc(info && info.name || S.locs.labels[box] || 'Kästchen ' + box)}</h2><div class="mut" style="font-size:13px">${info && info.parts ? esc(info.parts) : 'nicht in der Tabelle belegt'}</div></div>${info && info.parts ? `<button data-a="m-ask" data-b="${esc(box)}" style="flex:0 0 auto;min-height:36px;align-self:center">Umziehen</button>` : ''}</div>
-    <div class="seg"><span><b>${fmt(need)} Teile</b> <span class="mut">für ${fmt(new Set(open.map(x => x.s.num)).size)} ${act ? 'Plätze' : 'Sets'}</span></span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
+    <div class="seg"><span><b>${fmt(need)} Teile</b> <span class="mut">für ${fmt(new Set(open.map(x => x.s.num)).size)} ${act ? 'Plätze' : 'Sets'}</span></span>${steps ? '' : nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
   const rowHTML = ({ s, it, i, L, p }) => {
     const extra = [];
     if (parts.size > 1) extra.push(esc(it.part));
@@ -90,6 +91,14 @@ function vBox(box) {
     return itemRow(it, i, `data-s="${esc(s.num)}"`, left, `${p ? `<b>${esc(s.bag || '')}</b> · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}`);
   };
   const group = list => { let out = '', last = null; for (const x of list) { if (x.it.color !== last) { last = x.it.color; out += `<div class="gh"><span class="sw big" style="background:#${esc(x.it.rgb)}"></span><b>${cnLong(x.it.color)}</b></div>`; } out += rowHTML(x); } return out; };
+  const modeLink = onP.length ? `<div class="row2" style="margin:6px 0 0;justify-content:flex-end"><button class="link" data-a="st-mode">${steps ? 'Alle Zeilen als Liste' : 'Nach Farben verteilen'}</button></div>` : '';
+  if (steps) {
+    h += stepView(box, onP, parts, rowHTML) + modeLink;
+    const offOpen = offP.filter(x => !x.it.done);
+    if (offOpen.length) h += `<details><summary>Andere Sets ohne Platz (${new Set(offOpen.map(x => x.s.num)).size})</summary>${group(offOpen.sort(sorter))}</details>`;
+    return h;
+  }
+  h += modeLink;
   if (boxColor.box !== box) boxColor = { box, color: null };
   const sel = boxColor.color, cpart = new Map();
   for (const x of onP) { if (!cpart.has(x.it.part)) cpart.set(x.it.part, []); cpart.get(x.it.part).push(x); }
@@ -107,6 +116,89 @@ function vBox(box) {
   if (offOpen.length) h += `<details><summary>Andere Sets ohne Platz (${new Set(offOpen.map(x => x.s.num)).size})</summary>${group(offOpen.sort(sorter))}</details>`;
   return h;
 }
+
+/* ---------- Verteilen nach Farbe: eine Farbe nach der anderen ----------
+   Gruppe = Farbe (bedruckte Teile: Teil + Farbe, kommen zum Schluss). Ein Tipp verteilt die ganze Farbe. */
+const boxMode = () => S.settings.boxMode === 'list' ? 'list' : 'steps';
+let boxStep = { box: null, key: null };
+function stepGroups(rows) {
+  const m = new Map();
+  for (const x of rows) {
+    if (x.it.done || x.it.found >= x.it.qty || x.it.kind === 'fig') continue;
+    const k = x.L.printed ? x.it.part + '|' + x.it.color : x.it.color;
+    const g = m.get(k) || { key: k, color: x.it.color, rgb: x.it.rgb, img: '', printed: !!x.L.printed, part: x.it.part, name: x.it.name, n: 0, rows: [] };
+    g.n += x.it.qty - x.it.found; if (!g.img && x.it.img) g.img = x.it.img; g.rows.push(x);
+    m.set(k, g);
+  }
+  const out = [...m.values()].sort((a, b) => a.printed - b.printed || b.n - a.n || a.color.localeCompare(b.color));
+  const plain = out.filter(g => !g.printed);
+  for (const g of out) {
+    g.rows.sort((a, b) => (a.p && b.p ? slotSort(a.p, b.p) : a.p ? -1 : b.p ? 1 : bagNo(a.s.bag) - bagNo(b.s.bag)));
+    g.like = g.printed ? [] : plain.filter(o => similarColor(g, o)).map(o => o.color);
+  }
+  return out;
+}
+function stepView(box, rows, parts, rowHTML) {
+  const gs = stepGroups(rows);
+  if (boxStep.box !== box) boxStep = { box, key: null };
+  if (!gs.length) {
+    return `<div class="okbox" style="font-size:16px;margin-top:14px"><b>Alles verteilt.</b> Aus diesem Kästchen braucht ${activeSlots().length ? 'kein Platz' : 'kein offenes Set'} mehr etwas.${waveBar(box) ? ' Oben auf „Kästchen fertig“ tippen.' : ''}</div>${waveBar(box) ? '' : '<div class="row2"><a class="btn pri" href="#now">Zurück zu „Jetzt“</a></div>'}`;
+  }
+  let k = gs.findIndex(g => g.key === boxStep.key); if (k < 0) k = 0;
+  const g = gs[k]; boxStep.key = g.key;
+  const nm = CN[g.color] || esc(g.color);
+  const u = hist.undo[hist.undo.length - 1];
+  let h = `<div class="stephd"><span><b>Farbe ${k + 1} von ${gs.length}</b> <span class="mut">· noch ${fmt(gs.reduce((a, x) => a + x.n, 0))} Teile</span></span>${u ? `<button class="link" data-a="undo" style="min-height:36px" aria-label="Rückgängig: ${esc(u.label)}">↶ Rückgängig</button>` : ''}</div>`;
+  h += `<div class="stepdots">${gs.map((x, i) => `<button class="${i === k ? 'on' : ''}" data-a="st-go" data-k="${esc(x.key)}" style="background:#${esc(x.rgb)}" aria-label="${esc(CN[x.color] || x.color)}"></button>`).join('')}</div>`;
+  h += `<div class="stcard">${g.img ? `<img src="${esc(g.img)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'kein Bild'}))">` : '<div class="ph">kein Bild</div>'}<div style="min-width:0">
+    <div class="stn">${fmt(g.n)}× ${nm}</div>${CN[g.color] ? `<small class="mut">${esc(g.color)}</small>` : ''}<i class="stsw" style="background:#${esc(g.rgb)}"></i>
+    ${g.printed ? `<div style="font-size:13px"><b>${esc(g.part)}</b> · ${esc(g.name)}<br>${PRT}</div>` : parts.size > 1 ? `<div class="mut" style="font-size:13px">${[...new Set(g.rows.map(x => x.it.part))].map(esc).join(', ')}</div>` : ''}
+    ${g.like.length ? `<span class="clike">ähnlich wie ${g.like.map(x => CN[x] || esc(x)).join(', ')} – genau vergleichen</span>` : ''}</div></div>`;
+  h += `<h3 class="sec" style="margin-top:14px">Wohin</h3>`;
+  h += g.rows.map(({ s, it, i, L, p }) => {
+    const extra = [];
+    if (L.boxes.length > 1) extra.push('auch ' + L.boxes.filter(b => b !== box).map(esc).join(', '));
+    if (L.fuzzy) extra.push(L.via ? `Variante prüfen (${esc(L.via)})` : 'Variante prüfen');
+    if (parts.size > 1 && !g.printed) extra.unshift(esc(it.part));
+    return `<div class="stl">${p ? `<span class="slotbig">${esc(p)}</span>` : `<span class="bagbig">${esc(s.bag || '–')}</span>`}
+      <div style="min-width:0"><div class="q">${fmt(it.qty - it.found)}<small>${it.found ? ` von ${it.qty}` : ''}</small></div><div class="nm mut">${p ? `<b>${esc(s.bag || '')}</b> · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}</div></div>
+      <button data-a="done" data-s="${esc(s.num)}" data-i="${i}" aria-label="Diese Zeile fertig">✓</button></div>`;
+  }).join('');
+  h += `<p class="mut" style="font-size:13px;margin:8px 0 0">Weniger da? ✓ in der Zeile lange drücken.</p>`;
+  h += `<div class="stbar"><button data-a="st-prev" aria-label="vorherige Farbe" ${gs.length < 2 ? 'disabled' : ''}>‹</button><button class="pri go" data-a="st-all" data-k="${esc(g.key)}">Alle ${fmt(g.n)} verteilt ✓</button><button data-a="st-next" aria-label="Farbe überspringen" ${gs.length < 2 ? 'disabled' : ''}>›</button></div>`;
+  return h;
+}
+function stepRowsNow(box) {
+  const rows = [];
+  for (const s of Object.values(S.sets)) {
+    if (s.bagged) continue;
+    const p = slotOf(s.num); if (activeSlots().length && !p) continue;
+    s.items.forEach((it, i) => { const L = locate(it); if (L.boxes.includes(box)) rows.push({ s, it, i, L, p }); });
+  }
+  return stepGroups(rows);
+}
+document.addEventListener('click', ev => {
+  const el = ev.target.closest('[data-a^="st-"]'); if (!el) return;
+  const a = el.dataset.a, r = route(); if (r.v !== 'box') return;
+  const box = String(+r.id || r.id);
+  if (a === 'st-mode') { S.settings.boxMode = boxMode() === 'steps' ? 'list' : 'steps'; save('settings'); render(); return; }
+  const gs = stepRowsNow(box); if (!gs.length) { render(); return; }
+  let k = gs.findIndex(g => g.key === boxStep.key); if (k < 0) k = 0;
+  if (a === 'st-go') { boxStep = { box, key: el.dataset.k }; render(); scrollTo(0, 0); return; }
+  if (a === 'st-prev' || a === 'st-next') { boxStep = { box, key: gs[(k + (a === 'st-next' ? 1 : gs.length - 1)) % gs.length].key }; render(); scrollTo(0, 0); return; }
+  if (a === 'st-all') {
+    const g = gs.find(x => x.key === el.dataset.k); if (!g) { render(); return; }
+    const nextG = gs.filter(x => x.key !== g.key)[gs.indexOf(g) % Math.max(1, gs.length - 1)];
+    const multi = g.rows.map(({ s, it, i }) => { const before = { found: it.found, done: it.done }; it.found = it.qty; it.done = true; return { s: s.num, i, before, after: { found: it.qty, done: true } }; });
+    hist.undo.push({ multi, label: `${fmt(g.n)}× ${CN[g.color] || g.color} verteilt` });
+    if (hist.undo.length > 200) hist.undo.shift();
+    hist.redo = [];
+    boxStep = { box, key: nextG ? nextG.key : null };
+    save('sets'); render(); scrollTo(0, 0);
+    if (navigator.vibrate) navigator.vibrate(20);
+    return;
+  }
+});
 
 document.addEventListener('click', async ev => {
   const bc = ev.target.closest('[data-a="bc"]');

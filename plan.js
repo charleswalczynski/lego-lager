@@ -131,6 +131,35 @@ function vWave() {
   return h;
 }
 
+/* Startbildschirm „Jetzt“: was als Nächstes dran ist */
+function vNow() {
+  let h = backupBar() + moveBar();
+  if (!Object.keys(S.sets).length) return h + '<p class="empty">Noch keine Sets. <a href="#sets">Sets anlegen</a></p>';
+  const act = activeSlots(), w = act.length ? waveBoxes() : { open: [], done: waveDone() }, free = freeSlots();
+  const lbl = b => esc(S.locs.labels[b] || (S.locs.boxes && S.locs.boxes[b] && S.locs.boxes[b].parts) || '');
+  if (act.length && w.open.length) {
+    const [b, n] = w.open[0], all = w.open.length + w.done.length;
+    h += `<div class="nowcard"><div class="mut">Nächstes Kästchen</div><a class="nownr" href="#box/${esc(b)}">${esc(b)}</a><h2>${lbl(b)}</h2>
+      <div class="mut">${fmt(n)} Teile für die Plätze</div><a class="btn pri" href="#box/${esc(b)}">Kästchen ${esc(b)} öffnen</a></div>
+      <div class="seg"><span><b>Durchgang:</b> ${fmt(w.done.length)} von ${fmt(all)} Kästchen</span><a href="#wave" style="color:inherit">alle</a></div>
+      <div class="bar" style="height:8px"><i style="width:${Math.round(w.done.length / Math.max(1, all) * 100)}%"></i></div>
+      ${w.open.length > 1 ? `<p class="mut" style="font-size:14px;margin:4px 0">Danach: ${w.open.slice(1, 6).map(([x]) => esc(x)).join(', ')}${w.open.length > 6 ? ' …' : ''}</p>` : ''}`;
+  } else if (act.length) {
+    h += `<div class="nowcard" style="text-align:left"><h2>Durchgang fertig</h2>
+      <p style="margin:6px 0">1. Volle oder fertige Plätze in ihren Beutel kippen und freigeben.<br>2. Freie Plätze neu belegen.<br>3. Neuen Durchgang starten.</p>
+      <a class="btn" href="#box">Plätze ansehen</a>${free.length ? `<a class="btn pri" href="#plan">Plätze vorschlagen (${fmt(free.length)} frei)</a>` : ''}<button class="wide" data-a="wv-new" style="min-height:52px">Neuer Durchgang</button></div>`;
+  } else {
+    h += `<div class="nowcard" style="text-align:left"><h2>So geht's</h2>
+      <p style="margin:6px 0">1. Sets auf die Plätze P1–P${SLOTS.length} legen.<br>2. Kästchen für Kästchen holen, Farbe für Farbe auf die Plätze verteilen.<br>3. Volle Plätze in den Beutel kippen.</p>
+      <a class="btn pri" href="#plan">Plätze vorschlagen</a></div>`;
+  }
+  h += `<h3 class="sec">Anderes Kästchen</h3><div class="row2" style="margin-top:0"><input id="boxgo" inputmode="numeric" pattern="[0-9]*" placeholder="Kästchen-Nr." autocomplete="off" aria-label="Kästchennummer" style="font-size:22px;font-weight:700;text-align:center"><button class="pri" data-a="boxgo" style="flex:0 0 110px">Öffnen</button></div>`;
+  const rec = (S.meta.recent || []).slice(0, 8);
+  if (rec.length) h += `<h3 class="sec">Zuletzt geöffnet</h3><div class="recent">${rec.map(b => `<a class="nr" href="#box/${esc(b)}">${esc(b)}</a>`).join('')}</div>`;
+  if (act.length) h += `<a class="brow" href="#box" style="margin-top:10px"><span class="nr">P</span><span class="nm">${fmt(act.length)} Plätze belegt${free.length ? `, ${fmt(free.length)} frei` : ''}</span><span class="mut">›</span></a>`;
+  return h;
+}
+
 /* Leiste oben in der Kästchen-Ansicht */
 function waveBar(box) {
   if (!activeSlots().length) return '';
