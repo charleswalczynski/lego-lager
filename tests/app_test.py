@@ -328,6 +328,25 @@ async def main():
         check('Großes Bild zeigt andere gesuchte Farben', 'Gesucht in 3 Farben' in await pg.inner_text('.modal'))
         await pg.click('.modal [data-m="0"]'); await W(100)
 
+        # Selten: Teilenummer in keinem Set → Hinweis mit häufigerer Variante
+        r = await ev("""() => { const bak = JSON.stringify(S.sets); const mk = n => ({ num: n, name: n, year: 2000, img: '', added: '2026-11-30', bagged: true, items: [{ id: '28802|0', kind: 'part', part: '28802', name: 'Bracket', img: '', color: 'Black', colorId: 0, rgb: '05131D', bl: [], blColor: null, qty: 2, found: 0, done: false }] });
+          for (let i = 0; i < 12; i++) S.sets['t' + i] = mk('t' + i);
+          S.locs.boxes['105'] = { parts: '2436', name: 'Winkel', note: '' }; S.locs.map['2436'] = ['105'];
+          VAR.set('2436', VGROUPS.length); VAR.set('28802', VGROUPS.length); VGROUPS.push(['2436', '28802']);
+          const w = rareWarnings('2436'), both = rareWarnings('2436, 28802'), ok = rareWarnings('28802'), list = rareBoxes();
+          window.__setsBak = bak; return JSON.stringify({ w, both, ok, list }); }""")
+        import json as _j; r = _j.loads(r)
+        check('Selten: Hinweis mit Vorschlag', len(r['w']) == 1 and 'in keinem' in r['w'][0] and '28802 (12 Sets)' in r['w'][0], r)
+        check('Selten: beide Nummern / häufige Nummer ohne Hinweis', r['both'] == [] and r['ok'] == [], r)
+        check('Selten: Kästchen in Prüfliste', '105' in r['list'], r['list'])
+        await ev("""() => { const T = new Date().toISOString(); S.scan.items.sx = { id: 'sx', box: '105', created: T, status: 'erkannt', parts: '2436', name: '', note: '', cands: [], log: [], err: null }; }""")
+        await go('#scan/sx'); await W(200)
+        await pg.click('[data-a="s-sug"]'); await W(150)
+        check('Selten: Vorschlag übernehmen', await ev("S.scan.items.sx.parts === '28802' && !document.querySelector('[data-a=\"s-sug\"]')"), await ev('S.scan.items.sx.parts'))
+        await go('#review'); await W(150); await pg.click('[data-a="v-f"][data-f="rare"]'); await W(150)
+        check('Selten: Filter in „Kästchen prüfen“', 'in keinem deiner' in await pg.inner_text('#main'))
+        await ev("() => { delete S.scan.items.sx; S.sets = JSON.parse(window.__setsBak); save('sets'); save('scan'); }")
+
         # Alle Ansichten rendern fehlerfrei
         for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find', '#plan', '#wave']:
             await go(h); await W(120)

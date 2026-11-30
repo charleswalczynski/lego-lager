@@ -39,6 +39,7 @@ function partCheck(it, parts) {
     for (const [b, v] of vh) w.push(`${p}: Variante ${v} liegt in Kästchen ${b} – gleiches Teil?`);
     for (const o of Object.values(S.scan.items)) if (o.id !== it.id && o.box !== it.box && o.status !== 'gespeichert' && splitParts(o.parts).some(q => keys.includes(q))) w.push(`${p}: auch in der Liste bei Kästchen ${o.box}.`);
   }
+  w.push(...rareWarnings(parts));
   return w;
 }
 const warnHTML = w => w.length ? `<div class="warnbox">${w.map(x => `<div>⚠︎ ${esc(x)}</div>`).join('')}</div>` : '';
@@ -218,6 +219,7 @@ function vScanItem(it) {
       <label for="dnote">Notiz</label><input id="dnote" value="${esc(it.note)}" autocomplete="off">
       <label class="chk"><input type="checkbox" id="dunsure" ${it.unsure ? 'checked' : ''}> Unsicher – „bitte prüfen“ vermerken</label>
       <div id="dwarn">${warnHTML(partCheck(it, it.parts))}</div>
+      <div id="dsug">${rareSugHTML(it.parts)}</div>
       <details><summary>Kästchennummer ändern</summary><div class="row2"><input id="dbox" inputmode="numeric" pattern="[0-9]*" value="${esc(it.box)}" aria-label="Kästchennummer"><button data-a="s-renum">Übernehmen</button></div></details>`;
     h += `<div class="row2"><button data-a="s-merge">Zusammengeführt in anderes Kästchen …</button></div>`;
     bar = `<button class="pri" data-a="s-confirm">Bestätigen</button>`;
@@ -402,6 +404,11 @@ document.addEventListener('click', async ev => {
     delete S.scan.items[it.id]; scanArmed = null; save('scan'); location.hash = '#scan'; toast('Eintrag gelöscht'); return;
   }
   if (a === 's-rec') return recognize(it);
+  if (a === 's-sug' || a === 's-sugadd') {
+    const p = el.dataset.p, v = el.dataset.v, ps = splitParts(it.parts);
+    const nx = a === 's-sug' ? ps.map(q => q === p ? v : q) : ps.flatMap(q => q === p ? [q, v] : [q]);
+    it.parts = [...new Set(nx)].join(', '); logIt(it, a === 's-sug' ? `Variante ${v} statt ${p} übernommen (Set-Abgleich)` : `Variante ${v} zu ${p} ergänzt (Set-Abgleich)`); render(); return;
+  }
   if (a === 's-checked') { it.check = null; logIt(it, 'Prüf-Vermerk entfernt'); save('scan'); render(); return; }
   if (a === 's-pick') { const c = it.cands[+el.dataset.i]; if (!c) return; it.parts = c.id; it.name = c.name; logIt(it, `Vorschlag ausgewählt: ${c.id} (${Math.round(c.score * 100)} %)`); render(); return; }
   if (a === 's-renum') {
@@ -449,6 +456,7 @@ document.addEventListener('input', ev => {
     if (!it || it.status === 'bestaetigt' || it.status === 'gespeichert') return;
     it[{ dparts: 'parts', dname: 'name', dnote: 'note' }[t.id]] = t.value; save('scan');
     const w = $('#dwarn'); if (t.id === 'dparts' && w) w.innerHTML = warnHTML(partCheck(it, t.value));
+    const g = $('#dsug'); if (t.id === 'dparts' && g) g.innerHTML = rareSugHTML(t.value);
   }
 });
 

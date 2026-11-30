@@ -20,6 +20,75 @@ function rvClusters() {
   return Object.values(g).map(x => x.sort(boxSort)).sort((a, b) => boxSort(a[0], b[0]));
 }
 
+/* ---------- Selten: Teilenummer kommt in (fast) keinem deiner Sets vor → vermutlich falsche Variante ---------- */
+const SU_MIN_SETS = 10;
+let SUI = null, SUkey = '';
+function setIndex() {
+  const key = Object.keys(S.sets).sort().join();
+  if (SUI && SUkey === key) return SUI;
+  SUI = new Map(); SUkey = key;
+  for (const s of Object.values(S.sets)) for (const it of s.items || []) {
+    if (it.kind && it.kind !== 'part') continue;
+    for (const k of keysFor(it)) { const m = SUI.get(k) || SUI.set(k, new Map()).get(k); m.set(s.num, (m.get(s.num) || 0) + (it.qty || 0)); }
+  }
+  return SUI;
+}
+/* Für eine Teilenummer (oder mehrere mit Komma): in wie vielen Sets, und ob eine Variante häufiger vorkommt */
+function setUse(parts) {
+  const nSets = Object.keys(S.sets).length;
+  if (nSets < SU_MIN_SETS) return null;
+  const ps = splitParts(parts); if (!ps.length) return null;
+  const I = setIndex(), ks = new Set(), own = new Set();
+  for (const p of ps) for (const k of keysFor({ part: p })) ks.add(k);
+  for (const k of ks) for (const s of (I.get(k) || new Map()).keys()) own.add(s);
+  const bases = new Set([...ks].map(k => k.replace(/[a-z]+$/, '')));
+  const cand = new Set();
+  for (const k of ks) for (const v of variantsOf(k)) if (!ks.has(v)) cand.add(v);
+  for (const k of I.keys()) if (!ks.has(k) && !PRINT_RE.test(k) && bases.has(k.replace(/[a-z]+$/, ''))) cand.add(k);
+  const sug = [];
+  for (const v of cand) { const m = I.get(v); if (!m) continue; const extra = [...m.keys()].filter(s => !own.has(s)).length; if (extra) sug.push({ part: v, sets: m.size, extra }); }
+  sug.sort((a, b) => b.extra - a.extra || a.part.localeCompare(b.part));
+  const best = sug[0], n = own.size;
+  const rare = n === 0 || (n <= 2 && best && best.sets >= 3 * n);
+  return { n, nSets, sug: sug.slice(0, 2), rare };
+}
+const setsTxt = n => n === 1 ? '1 Set' : `${n} Sets`;
+function rareText(p, u) {
+  return `${p}: ${u.n ? `nur in ${setsTxt(u.n)}` : 'in keinem'} deiner ${u.nSets} Sets – bitte prüfen, ob die Variante stimmt.${u.sug.length ? ` Häufiger: ${u.sug.map(x => `${x.part} (${setsTxt(x.sets)})`).join(', ')}.` : ' (Oder aus einem noch nicht erfassten Set.)'}`;
+}
+/* Warnungen je Teilenummer, für Erfassen-Prüfung */
+function rareWarnings(parts) {
+  const w = [], all = setUse(parts);
+  if (!all || !all.rare) return w; /* zusammen kommen die Nummern in Sets vor (z. B. „2436, 28802“) */
+  for (const p of splitParts(parts)) { const u = setUse(p); if (u && u.rare) w.push(rareText(p, u)); }
+  return w;
+}
+/* Knöpfe „stattdessen 28802“ beim Erfassen */
+function rareSugHTML(parts) {
+  let h = ''; const all = setUse(parts);
+  if (!all || !all.rare) return h;
+  for (const p of splitParts(parts)) {
+    const u = setUse(p); if (!u || !u.rare) continue;
+    for (const x of u.sug) h += `<button data-a="s-sug" data-p="${esc(p)}" data-v="${esc(x.part)}">${esc(x.part)} statt ${esc(p)}</button><button data-a="s-sugadd" data-p="${esc(p)}" data-v="${esc(x.part)}">beide</button>`;
+  }
+  return h ? `<div class="row2 sugrow">${h}</div>` : '';
+}
+function rareBoxes() {
+  const B = S.locs.boxes || {}, out = [];
+  if (Object.keys(S.sets).length < SU_MIN_SETS) return out;
+  for (const b of Object.keys(B)) {
+    if (!B[b] || !B[b].parts) continue;
+    const u = setUse(B[b].parts);
+    if (u && u.rare) out.push(b);
+  }
+  return out.sort(boxSort);
+}
+function rareLine(b) {
+  const x = (S.locs.boxes || {})[b]; if (!x) return '';
+  const u = setUse(x.parts); if (!u || !u.rare) return '';
+  return `<div class="warnbox" style="margin:6px 0 0;font-size:14px">⚠︎ ${esc(rareText(x.parts, u))}</div>`;
+}
+
 function rvMain(b) { const ph = RV().photos[b] || []; return ph[(RV().pick || {})[b] || 0] || ph[0]; }
 async function rvPhotoURL(id) {
   if (rvURL[id]) return rvURL[id];
@@ -39,6 +108,7 @@ function rvCard(b, inGroup) {
   const parts = splitParts(x.parts);
   return `<div class="rv${inGroup ? ' ing' : ''}" id="rv-${esc(b)}">
     <div class="rvh"><a class="nr" href="#box/${esc(b)}">${esc(b)}</a><div style="min-width:0"><b>${esc(x.parts)}</b> ${st}<div class="nm mut">${esc(x.name || '')}${x.note ? ' · ' + esc(x.note) : ''}</div></div></div>
+    ${rvFilter === 'rare' ? rareLine(b) : ''}
     <div class="rvimgs"><figure>${m ? `<img data-rvp="${esc(m.id)}" alt="Foto Kästchen ${esc(b)}" ${ph.length > 1 ? `data-a="v-next" data-b="${esc(b)}"` : ''}>` : '<div class="ph rvph">kein Foto</div>'}<figcaption>Dein Foto${ph.length > 1 ? ` (${((R.pick || {})[b] || 0) + 1}/${ph.length}, tippen)` : ''}</figcaption></figure>
     ${parts.slice(0, 2).map(p => `<figure>${R.refs[norm(p)] ? `<img src="${esc(R.refs[norm(p)])}" alt="Referenz ${esc(p)}" loading="lazy">` : '<div class="ph rvph">kein Referenzbild</div>'}<figcaption>${esc(p)}</figcaption></figure>`).join('')}</div>
     <div class="rvbtn"><button class="${res && res.v === 'ok' ? 'pri' : ''}" data-a="v-ok" data-b="${esc(b)}">✓ Stimmt</button><button class="${res && res.v === 'bad' ? 'warn' : ''}" data-a="v-bad" data-b="${esc(b)}">✗ Falsch</button><button class="${res && res.v === 'uns' ? 'pri' : ''}" data-a="v-uns" data-b="${esc(b)}" aria-label="unsicher">?</button></div>
@@ -49,6 +119,7 @@ function rvCard(b, inGroup) {
 function vReview() {
   const R = RV(), clusters = rvClusters(), all = clusters.flat();
   const sus = clusters.filter(g => g.length > 1);
+  const rare = rareBoxes();
   const n = { ok: 0, bad: 0, uns: 0 }; for (const b of all) if (R.res[b]) n[R.res[b].v]++;
   const done = n.ok + n.bad + n.uns, pend = all.filter(b => R.res[b] && R.res[b].v !== 'ok' && !R.res[b].synced).length;
   let h = '';
@@ -59,13 +130,19 @@ function vReview() {
   else if (!R.prepared) h += `<div class="addbox"><b>Einmal vorbereiten</b><p class="mut" style="font-size:14px;margin:4px 0 8px">Lädt deine Fotos aus Drive und die Referenzbilder, damit das Prüfen danach offline geht (auch im Keller). Dauert ein paar Minuten, am besten im WLAN.</p><button class="pri wide" data-a="v-prep">Jetzt vorbereiten</button></div>`;
   else h += `<p class="mut" style="font-size:13px;margin:6px 0">Vorbereitet ${esc(tm(R.prepared.at))} · ${fmt(R.prepared.photos)} Fotos · ${fmt(R.prepared.refs)} Referenzbilder · <button class="link" data-a="v-prep">aktualisieren</button></p>`;
   if (pend) h += `<div class="warnbox" style="display:flex;gap:10px;align-items:center;justify-content:space-between;padding:4px 4px 4px 12px"><span><b>${pend}</b> Ergebnisse noch nicht in der Tabelle</span><button class="pri" data-a="v-sync" style="flex:0 0 auto;min-height:36px">Übernehmen</button></div>`;
-  const chips = [['suspect', `Verdacht (${sus.length})`], ['open', `Offen (${all.length - done})`], ['bad', `Falsch/unsicher (${n.bad + n.uns})`], ['all', 'Alle']];
+  const chips = [['suspect', `Verdacht (${sus.length})`], ['rare', `Selten (${rare.length})`], ['open', `Offen (${all.length - done})`], ['bad', `Falsch/unsicher (${n.bad + n.uns})`], ['all', 'Alle']];
   h += `<div class="sticky"><div class="chips">${chips.map(([k, l]) => `<button class="${rvFilter === k ? 'pri' : ''}" data-a="v-f" data-f="${k}">${l}</button>`).join('')}</div></div>`;
   let list;
   if (rvFilter === 'suspect') {
     if (!sus.length) return h + '<p class="empty">Keine Kästchen mit gleicher oder ähnlicher Teilenummer.</p>';
     h += '<p class="mut" style="font-size:14px">Diese Kästchen haben laut Tabelle dieselbe oder eine ähnliche Teilenummer. Vergleiche die Fotos – meist ist eins falsch eingetragen.</p>';
     return h + sus.slice(0, rvShown).map(g => `<div class="rvgroup">${g.map(b => rvCard(b, true)).join('')}</div>`).join('') + (sus.length > rvShown ? '<button class="wide" data-a="v-more">Mehr anzeigen</button>' : '');
+  }
+  if (rvFilter === 'rare') {
+    if (Object.keys(S.sets).length < SU_MIN_SETS) return h + `<p class="empty">Erst ab ${SU_MIN_SETS} erfassten Sets.</p>`;
+    if (!rare.length) return h + '<p class="empty">Alle Kästchen kommen in deinen Sets vor.</p>';
+    h += `<p class="mut" style="font-size:14px">Diese Teilenummern kommen in keinem oder kaum einem deiner ${Object.keys(S.sets).length} Sets vor. Oft ist eine falsche Variante eingetragen – oder sie stammen aus einem noch nicht erfassten Set.</p>`;
+    return h + rare.slice(0, rvShown).map(b => rvCard(b)).join('') + (rare.length > rvShown ? '<button class="wide" data-a="v-more">Mehr anzeigen</button>' : '');
   }
   list = all.slice().sort(boxSort).filter(b => rvFilter === 'all' || (rvFilter === 'open' ? !R.res[b] : R.res[b] && R.res[b].v !== 'ok'));
   if (!list.length) return h + `<p class="empty">${rvFilter === 'open' ? 'Alles geprüft.' : 'Nichts in dieser Auswahl.'}</p>`;
