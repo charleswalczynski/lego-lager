@@ -30,7 +30,7 @@ function vBoxes() {
   const act = activeSlots(), only = act.length && !allSetsInBoxes;
   const need = boxNeeds(only), top = Object.entries(need).sort((a, b) => b[1].n - a[1].n).slice(0, 40);
   const rec = (S.meta.recent || []).slice(0, 8);
-  let h = `<div class="row2"><input id="boxgo" inputmode="numeric" pattern="[0-9]*" placeholder="Kästchen-Nr." autocomplete="off" aria-label="Kästchennummer" style="font-size:22px;font-weight:700;text-align:center"><button class="pri" data-a="boxgo" style="flex:0 0 110px">Öffnen</button></div>`;
+  let h = `${moveBar()}<div class="row2"><input id="boxgo" inputmode="numeric" pattern="[0-9]*" placeholder="Kästchen-Nr." autocomplete="off" aria-label="Kästchennummer" style="font-size:22px;font-weight:700;text-align:center"><button class="pri" data-a="boxgo" style="flex:0 0 110px">Öffnen</button></div>`;
   h += `<div class="row2" style="margin:2px 0 0"><a class="btn" href="#review">Kästchen prüfen (Foto ↔ Teilenummer)</a></div>`;
   h += `<h3 class="sec">Plätze</h3><div class="slots">${SLOTS.map(p => {
     const s = S.sets[S.slots[p]];
@@ -74,7 +74,7 @@ function vBox(box) {
   const parts = new Set(rows.map(x => x.it.part));
   const pic = rows.find(x => x.it.img);
   const sorter = (a, b) => a.it.color.localeCompare(b.it.color) || (a.p && b.p ? slotSort(a.p, b.p) : bagNo(a.s.bag) - bagNo(b.s.bag)) || a.it.part.localeCompare(b.it.part);
-  let h = `<div class="seth">${pic ? img(pic.it.img) : ''}<div><h2>${esc(info && info.name || S.locs.labels[box] || 'Kästchen ' + box)}</h2><div class="mut" style="font-size:13px">${info && info.parts ? esc(info.parts) : 'nicht in der Tabelle belegt'}</div></div></div>
+  let h = `${moveBar()}<div class="seth">${pic ? img(pic.it.img) : ''}<div style="flex:1;min-width:0"><h2>${esc(info && info.name || S.locs.labels[box] || 'Kästchen ' + box)}</h2><div class="mut" style="font-size:13px">${info && info.parts ? esc(info.parts) : 'nicht in der Tabelle belegt'}</div></div>${info && info.parts ? `<button data-a="m-ask" data-b="${esc(box)}" style="flex:0 0 auto;min-height:36px;align-self:center">Umziehen</button>` : ''}</div>
     <div class="seg"><span><b>${fmt(need)} Teile</b> <span class="mut">für ${fmt(new Set(open.map(x => x.s.num)).size)} ${act ? 'Plätze' : 'Sets'}</span></span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
   const rowHTML = ({ s, it, i, L, p }) => {
     const extra = [];
@@ -161,7 +161,7 @@ function backupBar() {
 }
 
 /* Skriptversion prüfen (einmal täglich, still) */
-const SCRIPT_NEEDED = 5;
+const SCRIPT_NEEDED = 6;
 async function checkScript(force) {
   if (!navigator.onLine || !S.settings.scriptUrl || !S.settings.token) return;
   const m = S.meta.script;

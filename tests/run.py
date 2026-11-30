@@ -15,7 +15,7 @@ app = (root / 'app.js').read_text(); idx = (root / 'index.html').read_text(); sw
 v = re.search(r"const VERSION = '([^']+)'", app).group(1)
 vs = set(re.findall(r"\.js\?v=([\d.]+)", idx)) | set(re.findall(r"\.js\?v=([\d.]+)", sw))
 step(f'Version {v} überall gleich', vs == {v}, vs)
-for f in ['app.js', 'scan.js', 'backup.js', 'review.js', 'sw.js']:
+for f in ['app.js', 'scan.js', 'backup.js', 'review.js', 'move.js', 'sw.js']:
     r = subprocess.run(['node', '--check', str(root / f)], capture_output=True, text=True)
     step(f'Syntax {f}', r.returncode == 0, r.stderr[:200])
 r = subprocess.run(['node', str(root / 'tests' / 'script_test.js')], capture_output=True, text=True)
