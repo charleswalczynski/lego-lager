@@ -6,7 +6,7 @@
 const STEPS = [['aufgenommen', 'Aufgenommen'], ['erkannt', 'Erkannt'], ['bestaetigt', 'Bestätigt'], ['gespeichert', 'Gespeichert']];
 const STEP_I = Object.fromEntries(STEPS.map((s, i) => [s[0], i]));
 const MAXBOX = 699;
-let showSaved = false, draft = null, draftBox = '', scanArmed = null, cands = {}, recBusy = null, saveBusy = null;
+let showSaved = false, draft = null, draftBox = '', scanArmed = null, cands = {}, recBusy = null, saveBusy = null, saveTry = 1;
 const phURL = {};
 const tm = d => new Date(d).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -78,17 +78,40 @@ async function b64(blob) {
 }
 
 /* ---------- Google-Skript ---------- */
-async function gs(payload) {
-  const url = (S.settings.scriptUrl || '').trim(), token = (S.settings.token || '').trim();
-  if (!url || !token) throw Object.assign(new Error('Skript-Verbindung fehlt (Einstellungen).'), { step: 'einstellungen' });
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) throw Object.assign(new Error('Skript-URL sieht falsch aus. Sie muss mit /exec enden.'), { step: 'einstellungen' });
-  let res;
-  try { res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...payload, token }), redirect: 'follow' }); }
-  catch (e) { throw Object.assign(new Error('Keine Antwort vom Skript (offline oder blockiert).'), { step: 'netz', unknown: true }); }
-  const txt = await res.text();
+/* Ein Aufruf mit Zeitlimit. Ohne Limit wartet Safari bei schwachem Netz (Keller) ca. 60 s und meldet dann nur „keine Antwort“. */
+async function gsOnce(url, body, ms) {
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const t = ac ? setTimeout(() => ac.abort(), ms) : 0;
+  let res, txt;
+  try {
+    try { res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, redirect: 'follow', signal: ac ? ac.signal : undefined }); txt = await res.text(); }
+    catch (e) {
+      if (ac && ac.signal.aborted) throw Object.assign(new Error(`Keine Antwort nach ${Math.round(ms / 1000)} s (Netz zu langsam?).`), { step: 'zeit', unknown: true });
+      throw Object.assign(new Error('Keine Antwort vom Skript (offline oder blockiert).'), { step: 'netz', unknown: true });
+    }
+  } finally { clearTimeout(t); }
   let j; try { j = JSON.parse(txt); } catch (e) { throw Object.assign(new Error(`Antwort des Skripts nicht lesbar (HTTP ${res.status}). Ist die Web-App für „Jeder“ freigegeben?`), { step: 'antwort', unknown: true }); }
   if (!j.ok) throw Object.assign(new Error(j.error || 'Unbekannter Fehler'), { step: j.step || 'skript', data: j });
   return j;
+}
+/* opt.retry: bei Zeitüberschreitung, Netzfehler oder belegter Tabelle automatisch noch zweimal versuchen.
+   Nur für Aktionen, die das Skript als „war schon so eingetragen“ erkennt (write, merge, move, Lesen) –
+   ein zweiter Versuch schreibt also nie doppelt. opt.onTry(n) meldet den Versuch an die Oberfläche. */
+const GS_TIMEOUT = 45e3;
+async function gs(payload, opt = {}) {
+  const url = (S.settings.scriptUrl || '').trim(), token = (S.settings.token || '').trim();
+  if (!url || !token) throw Object.assign(new Error('Skript-Verbindung fehlt (Einstellungen).'), { step: 'einstellungen' });
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) throw Object.assign(new Error('Skript-URL sieht falsch aus. Sie muss mit /exec enden.'), { step: 'einstellungen' });
+  const body = JSON.stringify({ ...payload, token }), tries = opt.retry ? 3 : 1;
+  for (let n = 1; ; n++) {
+    try { return await gsOnce(url, body, opt.timeout || GS_TIMEOUT); }
+    catch (e) {
+      e.tries = n;
+      if (n >= tries || !(e.unknown || e.step === 'sperre') || e.step === 'antwort') throw e;
+      if (opt.onTry) opt.onTry(n + 1, e);
+      await sleep(n * 3000);
+    }
+  }
 }
 
 /* ---------- Brickognize ---------- */
@@ -177,14 +200,14 @@ function vScanItem(it) {
   } else if (it.status === 'bestaetigt' && it.merge) {
     const m = it.merge;
     h += `<div class="okbox" style="background:var(--card);color:inherit"><b>Zusammenführung</b><div style="margin-top:6px">Kästchen <b>${esc(m.into.box)}</b> bekommt <b>${esc(m.into.parts)}</b>${m.into.name ? ' – ' + esc(m.into.name) : ''}</div>${m.clear.map(c => `<div>Kästchen <b>${esc(c.box)}</b> wird frei${c.expect ? ` <span class="mut">(war ${esc(c.expect)})</span>` : ''}</div>`).join('')}</div>`;
-    bar = `<button data-a="s-edit">Ändern</button><button class="pri" data-a="s-save" ${saveBusy ? 'disabled' : ''}>${saveBusy === it.id ? 'Speichere …' : 'In Tabelle speichern'}</button>`;
+    bar = `<button data-a="s-edit">Ändern</button><button class="pri" data-a="s-save" ${saveBusy ? 'disabled' : ''}>${saveBusy === it.id ? (saveTry > 1 ? `Speichere … (${saveTry}. Versuch)` : 'Speichere …') : 'In Tabelle speichern'}</button>`;
   } else if (it.status === 'bestaetigt') {
     const c = boxCheck(it.box, it.id);
     h += `<div class="bignr">${esc(it.parts)}</div><div>${esc(it.name) || '<span class="mut">ohne Bezeichnung</span>'}</div>${it.note ? `<div class="mut">Notiz: ${esc(it.note)}</div>` : ''}
       <p class="mut" style="font-size:14px">Vorher in der Tabelle: ${c.cur && c.cur.parts ? esc(c.cur.parts) : 'leer'}</p>${warnHTML([...c.w, ...partCheck(it, it.parts)])}`;
     if (dupBoxes(it, it.parts).length) h += `<div class="row2"><button data-a="s-merge">Zusammengeführt in anderes Kästchen …</button></div>`;
     if (it.err && it.err.step === 'konflikt' && it.err.current) h += `<button class="warn wide" data-a="s-force">Aktuellen Inhalt „${esc(it.err.current.parts)}“ überschreiben</button>`;
-    bar = `<button data-a="s-edit">Ändern</button><button class="pri" data-a="s-save" ${saveBusy ? 'disabled' : ''}>${saveBusy === it.id ? 'Speichere …' : 'In Tabelle speichern'}</button>`;
+    bar = `<button data-a="s-edit">Ändern</button><button class="pri" data-a="s-save" ${saveBusy ? 'disabled' : ''}>${saveBusy === it.id ? (saveTry > 1 ? `Speichere … (${saveTry}. Versuch)` : 'Speichere …') : 'In Tabelle speichern'}</button>`;
   } else {
     h += `<div class="row2"><button data-a="s-rec" ${recBusy ? 'disabled' : ''} style="flex:2">${recBusy === it.id ? 'Erkenne …' : (it.cands ? 'Nochmal erkennen' : 'Erkennen')}</button><a class="btn" href="#ruler" style="flex:1">Lineal</a></div>`;
     if (it.cands && it.cands.some(c => isLong(c.name))) h += '<div class="warnbox">Längliches Teil: Länge mit dem <a href="#ruler">Lineal</a> nachmessen – die Erkennung verwechselt 3L/4L, 1×4/1×6 usw. leicht.</div>';
@@ -274,11 +297,11 @@ function markCheck(it, issues) {
 /* ---------- Speichern ---------- */
 async function saveMerge(it) {
   const m = it.merge;
-  saveBusy = it.id; render();
+  saveBusy = it.id; saveTry = 1; render();
   logIt(it, 'Zusammenführung wird gespeichert');
   try {
     const blob = await getPhoto(it.id);
-    const r = await gs({ action: 'merge', client: 'app:' + it.id, into: m.into, clear: m.clear, photo: blob ? await b64(blob) : '' });
+    const r = await gs({ action: 'merge', client: 'app:' + it.id, into: m.into, clear: m.clear, photo: blob ? await b64(blob) : '' }, { retry: true, onTry: (n, e) => { saveTry = n; logIt(it, `${e.step === 'sperre' ? 'Tabelle belegt' : e.message} – ${n}. Versuch`); render(); } });
     if (r.written.parts !== m.into.parts) throw Object.assign(new Error('Gegenprüfung: Tabelle enthält etwas anderes als gesendet'), { step: 'gegenpruefung' });
     it.status = 'gespeichert'; it.err = null; it.check = null;
     it.saved = { row: r.row, at: new Date().toISOString(), already: !!r.already, photo: r.photo, merged: true };
@@ -313,11 +336,11 @@ async function saveItem(it, force) {
   if (force || issues.length || expect) ok = await ask(`<h3>${force ? 'Überschreiben?' : 'Trotzdem speichern?'}</h3><p><b>Kästchen ${esc(it.box)}</b><br>Vorher: ${expect ? esc(expect) : 'leer'}<br>Nachher: <b>${esc(it.parts)}</b>${it.name ? ' – ' + esc(it.name) : ''}</p>${warnHTML(issues)}`, force ? 'Überschreiben' : 'Speichern', force || expect ? 'warn' : 'pri', issues.length ? 'Im Keller prüfen – vormerken' : null);
   if (ok === 'mark') return markCheck(it, issues);
   if (!ok) { logIt(it, 'Speichern abgebrochen'); return; }
-  saveBusy = it.id; render();
+  saveBusy = it.id; saveTry = 1; render();
   logIt(it, `Speichern gestartet (erwartet vorher: ${expect || 'leer'})`);
   try {
     const blob = await getPhoto(it.id);
-    const r = await gs({ action: 'write', client: 'app:' + it.id, box: it.box, parts: it.parts, name: it.name, note: it.note, expect, photo: blob ? await b64(blob) : '' });
+    const r = await gs({ action: 'write', client: 'app:' + it.id, box: it.box, parts: it.parts, name: it.name, note: it.note, expect, photo: blob ? await b64(blob) : '' }, { retry: true, onTry: (n, e) => { saveTry = n; logIt(it, `${e.step === 'sperre' ? 'Tabelle belegt' : e.message} – ${n}. Versuch`); render(); } });
     if (r.written.parts !== it.parts || r.written.box !== it.box) throw Object.assign(new Error('Gegenprüfung: Tabelle enthält etwas anderes als gesendet'), { step: 'gegenpruefung' });
     it.status = 'gespeichert'; it.err = null; it.expect = undefined; it.check = null;
     it.saved = { row: r.row, at: new Date().toISOString(), already: !!r.already, photo: r.photo, previous: r.previous };
@@ -332,7 +355,7 @@ async function saveItem(it, force) {
     saveBusy = null; save('scan');
     if (route().id === it.id) { location.hash = '#scan'; return; }
   } catch (e) {
-    const hint = e.unknown ? 'Unklar, ob gespeichert wurde. Nochmal speichern ist sicher – doppelte Einträge erkennt das Skript.' : e.step === 'konflikt' ? 'Jemand hat das Kästchen inzwischen geändert. Prüfen und ggf. bewusst überschreiben.' : '';
+    const hint = e.unknown ? `${e.tries > 1 ? e.tries + '-mal versucht. ' : ''}Unklar, ob gespeichert wurde. Nochmal speichern ist sicher – doppelte Einträge erkennt das Skript.` : e.step === 'sperre' ? 'Tabelle war mehrmals belegt. Gleich nochmal speichern.' : e.step === 'konflikt' ? 'Jemand hat das Kästchen inzwischen geändert. Prüfen und ggf. bewusst überschreiben.' : '';
     it.err = { step: e.step || 'speichern', msg: e.message, at: new Date().toISOString(), hint, current: e.data && e.data.current };
     logIt(it, `Fehler beim Speichern (${it.err.step}): ${e.message}${it.err.current ? ' – aktuell in Tabelle: ' + (it.err.current.parts || 'leer') : ''}`, 'err');
   }

@@ -76,7 +76,7 @@ async function syncMoves(quiet) {
   for (const m of S.moves) {
     if (m.status !== 'offen') continue;
     try {
-      const r = await gs({ action: 'move', client: 'app:umzug:' + m.id, mode: m.mode, from: m.from, to: m.to, rows: m.rows.map(({ box, expect, parts, name, note }) => ({ box, expect, parts, name, note })) });
+      const r = await gs({ action: 'move', client: 'app:umzug:' + m.id, mode: m.mode, from: m.from, to: m.to, rows: m.rows.map(({ box, expect, parts, name, note }) => ({ box, expect, parts, name, note })) }, { retry: true });
       for (const w of r.rows || []) S.locs.boxes[w.box] = { parts: w.parts, name: w.name, note: w.note };
       m.status = 'fertig'; m.done = new Date().toISOString(); m.err = null; m.photo = r.photo || null; ok++;
     } catch (e) {

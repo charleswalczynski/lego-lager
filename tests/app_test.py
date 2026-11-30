@@ -15,6 +15,8 @@ window.fetch = async (u, o) => {
   if (String(u).startsWith('https://script.google.com/')) {
     const p = JSON.parse(o.body); window.__calls.push(p.action + ':' + (p.box || (p.into && p.into.box) || (p.from && p.from + '>' + p.to) || p.label || ''));
     const R = x => new Response(JSON.stringify(x));
+    if (window.__hang) return new Promise((_, rej) => o.signal && o.signal.addEventListener('abort', () => rej(new DOMException('abgebrochen', 'AbortError'))));
+    if (window.__fail && window.__fail[p.action] > 0) { window.__fail[p.action]--; if (window.__failLock) return R({ ok: false, step: 'sperre', error: 'Tabelle ist gerade belegt.' }); throw new TypeError('Load failed'); }
     if (p.action === 'ping') return R({ ok: true, version: 5, spreadsheet: 'Test', filled: 2 });
     if (p.action === 'photos') return R({ ok: true, files: [{ id: 'p57', name: '57.JPG', size: 1, updated: '2026-01-01' }, { id: 'p123', name: '123.jpg', size: 1, updated: '2026-01-01' }, { id: 'p123b', name: '123_alt_x.jpg', size: 1, updated: '2026-01-02' }] });
     if (p.action === 'photo') { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20); return R({ ok: true, id: p.id, name: p.id + '.jpg', mime: 'image/jpeg', data: c.toDataURL('image/jpeg').split(',')[1] }); }
@@ -131,6 +133,17 @@ async def main():
         await ev("""() => { const T = new Date().toISOString(); S.scan.items.a = { id: 'a', box: '70', created: T, status: 'bestaetigt', parts: '3040', name: 'x', note: '', confirmed: { at: T }, log: [], err: null }; }""")
         await go('#scan/a'); await W(200); await pg.click('[data-a="s-save"]'); await W(500)
         check('Speichern ohne Extra-Dialog, zurück zur Liste', await ev("S.scan.items.a.status === 'gespeichert' && location.hash === '#scan'"))
+        # Speichern hängt: Zeitlimit mit klarer Meldung, automatischer zweiter Versuch
+        check('Zeitlimit beim Skript', await ev("(async () => { window.__hang = true; try { await gs({ action: 'ping' }, { timeout: 300 }); return false; } catch (e) { return e.step === 'zeit' && e.unknown && /Keine Antwort nach/.test(e.message); } finally { window.__hang = false; } })()"))
+        await ev("""() => { const T = new Date().toISOString(); window.__locsBak = JSON.stringify(S.locs); window.__calls = []; window.__fail = { write: 1 }; S.scan.items.r = { id: 'r', box: '62', created: T, status: 'bestaetigt', parts: '3005', name: 'Stein 1x1', note: '', confirmed: { at: T }, log: [], err: null }; S.locs.boxes['62'] = { parts: '', name: '', note: '' }; }""")
+        await go('#scan/r'); await W(200); await pg.click('[data-a="s-save"]'); await W(600)
+        check('Anzeige 2. Versuch', await ev("/2\\. Versuch/.test(document.querySelector('[data-a=\"s-save\"]')?.textContent || '')"), await ev("document.querySelector('[data-a=\"s-save\"]')?.textContent"))
+        await W(3200)
+        check('Netzfehler: automatisch nochmal, dann gespeichert', await ev("S.scan.items.r.status === 'gespeichert' && !S.scan.items.r.err && window.__calls.filter(c => c === 'write:62').length === 2"), await ev('window.__calls'))
+        await ev("""() => { const T = new Date().toISOString(); window.__calls = []; window.__fail = { write: 3 }; window.__failLock = true; S.scan.items.q = { id: 'q', box: '70', created: T, status: 'bestaetigt', parts: '3024', name: 'Platte 1x1', note: '', confirmed: { at: T }, log: [], err: null }; S.locs.boxes['70'] = { parts: '', name: '', note: '' }; }""")
+        await go('#scan/q'); await W(200); await pg.click('[data-a="s-save"]'); await W(9800)
+        check('Tabelle dauerhaft belegt: 3 Versuche, dann Fehler mit Hinweis', await ev("S.scan.items.q.err && S.scan.items.q.err.step === 'sperre' && /Gleich nochmal/.test(S.scan.items.q.err.hint) && window.__calls.filter(c => c === 'write:70').length === 3"), await ev('JSON.stringify([S.scan.items.q.err, window.__calls])'))
+        await ev("window.__fail = null; window.__failLock = false; S.locs = JSON.parse(window.__locsBak); delete S.scan.items.r; delete S.scan.items.q; save('locs'); save('scan')")
         # Duplikat vormerken
         await ev("""() => { const T = new Date().toISOString(); S.scan.items.b = { id: 'b', box: '62', created: T, status: 'erkannt', parts: '', name: '', note: '', cands: [], log: [], err: null }; }""")
         await go('#scan/b'); await W(200); await pg.fill('#dparts', '3001'); await pg.click('[data-a="s-confirm"]'); await W(150)

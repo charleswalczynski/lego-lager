@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.21';
+const VERSION = '3.22';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);

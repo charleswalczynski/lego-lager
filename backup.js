@@ -195,6 +195,8 @@ let autoBusy = false;
 async function autoBackup() {
   const m = S.meta;
   if (autoBusy || !autoOn() || !navigator.onLine || !m || !m.changes || S.damaged || document.visibilityState !== 'visible') return;
+  // nicht während gerade ein Kästchen oder Umzug gespeichert wird (Netz im Keller ist knapp, Tabelle wäre gesperrt)
+  if ((typeof saveBusy !== 'undefined' && saveBusy) || (typeof mvBusy !== 'undefined' && mvBusy)) return;
   const now = Date.now();
   if (m.lastBackup && now - Date.parse(m.lastBackup.at) < 20 * 60e3) return;
   if (m.changedAt && now - Date.parse(m.changedAt) < 2 * 60e3) return;
