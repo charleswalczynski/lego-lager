@@ -38,7 +38,7 @@ function vBoxes() {
     if (!s) return `<a class="slot free" href="#slot/${p}"><b>${p}</b><span>frei</span></a>`;
     const t = tot(s), g = fnd(s);
     return `<a class="slot" href="#slot/${p}"><b>${p}</b><span class="bagno">${esc(s.bag || '–')}</span><span class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></span></a>`;
-  }).join('')}</div>`;
+  }).join('')}</div>${planCard()}`;
   if (rec.length) h += `<h3 class="sec">Zuletzt geöffnet</h3><div class="recent">${rec.map(b => `<a class="nr" href="#box/${esc(b)}">${esc(b)}</a>`).join('')}</div>`;
   h += `<div class="seg" style="margin-top:22px"><h3 class="sec" style="margin:0">Am meisten gesucht${only ? ' · Plätze' : ''}</h3>${act.length ? `<button class="link" data-a="p-all">${only ? 'alle Sets' : 'nur Plätze'}</button>` : ''}</div>`;
   if (!top.length) return h + `<p class="empty">${only ? 'Die Sets auf den Plätzen brauchen aus keinem Kästchen mehr etwas.' : 'Gerade braucht kein offenes Set etwas aus einem Kästchen.'}</p>`;
@@ -54,9 +54,11 @@ function vSlot(p) {
       <div class="row2"><a class="btn" href="#set/${encodeURIComponent(cur.num)}">Set öffnen</a><button data-a="p-free" data-p="${p}">Platz freigeben</button></div>
       <h3 class="sec">Anderes Set auf ${esc(p)} legen</h3>`;
   } else h += `<p class="mut">Welches Set kommt auf ${esc(p)}?</p>`;
-  const list = Object.values(S.sets).filter(s => !s.bagged && !slotOf(s.num)).sort((a, b) => bagNo(a.bag) - bagNo(b.bag));
+  const rank = cur ? [] : slotRanking(), info = Object.fromEntries(rank.map(e => [e.id, e]));
+  const list = Object.values(S.sets).filter(s => !s.bagged && !slotOf(s.num)).sort((a, b) => cur ? bagNo(a.bag) - bagNo(b.bag) : rank.findIndex(e => e.id === a.num) - rank.findIndex(e => e.id === b.num));
   if (!list.length) return h + '<p class="empty">Alle offenen Sets liegen schon auf einem Platz.</p>';
-  return h + list.map(s => { const t = tot(s), g = fnd(s); return `<button class="cand" style="flex-direction:row;align-items:center;gap:10px;width:100%;margin:4px 0" data-a="p-set" data-p="${p}" data-s="${esc(s.num)}"><span class="bagno" style="font-size:15px">${esc(s.bag || '–')}</span><span class="nm" style="flex:1">${esc(s.name)}</span><span class="mut" style="font-size:13px">${t ? Math.round(g / t * 100) : 0} %</span></button>`; }).join('');
+  if (!cur && rank.length && rank[0].parts) h += `<p class="mut" style="margin:0 0 4px;font-size:13px">Sortiert nach Teilen, die das Set aus den Kästchen holen kann – Kästchen, die die anderen Plätze auch brauchen, zählen mehr.</p>`;
+  return h + list.map((s, k) => { const t = tot(s), g = fnd(s), e = info[s.num]; return `<button class="cand" style="flex-direction:row;align-items:center;gap:10px;width:100%;margin:4px 0${!cur && k === 0 && e && e.parts ? ';border:2px solid var(--ink)' : ''}" data-a="p-set" data-p="${p}" data-s="${esc(s.num)}"><span class="bagno" style="font-size:15px">${esc(s.bag || '–')}</span><span class="nm" style="flex:1">${!cur && k === 0 && e && e.parts ? '<b>Vorschlag:</b> ' : ''}${esc(s.name)}${e ? `<br><small class="mut">${evInfo(e)}</small>` : ''}</span><span class="mut" style="font-size:13px">${t ? Math.round(g / t * 100) : 0} %</span></button>`; }).join('');
 }
 
 function vBox(box) {
@@ -75,7 +77,7 @@ function vBox(box) {
   const parts = new Set(rows.map(x => x.it.part));
   const pic = rows.find(x => x.it.img);
   const sorter = (a, b) => a.it.color.localeCompare(b.it.color) || (a.p && b.p ? slotSort(a.p, b.p) : bagNo(a.s.bag) - bagNo(b.s.bag)) || a.it.part.localeCompare(b.it.part);
-  let h = `${moveBar()}<div class="seth">${pic ? img(pic.it.img) : ''}<div style="flex:1;min-width:0"><h2>${esc(info && info.name || S.locs.labels[box] || 'Kästchen ' + box)}</h2><div class="mut" style="font-size:13px">${info && info.parts ? esc(info.parts) : 'nicht in der Tabelle belegt'}</div></div>${info && info.parts ? `<button data-a="m-ask" data-b="${esc(box)}" style="flex:0 0 auto;min-height:36px;align-self:center">Umziehen</button>` : ''}</div>
+  let h = `${moveBar()}${waveBar(box)}<div class="seth">${pic ? img(pic.it.img) : ''}<div style="flex:1;min-width:0"><h2>${esc(info && info.name || S.locs.labels[box] || 'Kästchen ' + box)}</h2><div class="mut" style="font-size:13px">${info && info.parts ? esc(info.parts) : 'nicht in der Tabelle belegt'}</div></div>${info && info.parts ? `<button data-a="m-ask" data-b="${esc(box)}" style="flex:0 0 auto;min-height:36px;align-self:center">Umziehen</button>` : ''}</div>
     <div class="seg"><span><b>${fmt(need)} Teile</b> <span class="mut">für ${fmt(new Set(open.map(x => x.s.num)).size)} ${act ? 'Plätze' : 'Sets'}</span></span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
   const rowHTML = ({ s, it, i, L, p }) => {
     const extra = [];
@@ -248,7 +250,7 @@ document.addEventListener('click', async ev => {
     try { if (Object.keys(S.sets).length) await doBackup('vor-Wiederherstellung', true); }
     catch (e) { o.innerHTML = `<div class="errbox">Aktueller Stand konnte nicht gesichert werden (${esc(e.message)}). Wiederherstellung abgebrochen – nichts geändert.</div>`; return; }
     S.sets = j.sets; S.damaged = 0; assignBags(); save('sets');
-    if (j.slots) { S.slots = j.slots; save('slots'); }
+    if (j.slots) { S.slots = j.slots; save('slots'); applySlotCount(); }
     if (j.review && j.review.res) { S.review = { ...(S.review || {}), res: j.review.res }; save('review'); }
     S.meta.changes = 0; S.meta.lastBackup = { at: j.at, name: r.name, restored: new Date().toISOString(), ...then }; save('meta');
     toast('Wiederhergestellt – jetzt noch „Bilder offline laden“'); render();

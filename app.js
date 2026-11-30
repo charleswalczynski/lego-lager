@@ -31,7 +31,7 @@ const idb = (() => {
   return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) };
 })();
 
-const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, slots: {}, review: { res: {}, photos: {}, refs: {}, prepared: null }, moves: [], meta: { changes: 0, changedAt: null, lastBackup: null } };
+const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, slots: {}, review: { res: {}, photos: {}, refs: {}, prepared: null }, moves: [], wave: { done: [], at: null }, meta: { changes: 0, changedAt: null, lastBackup: null } };
 const saveT = {};
 function save(k) {
   if (k === 'sets') { S.meta.changes = (S.meta.changes || 0) + 1; S.meta.changedAt = new Date().toISOString(); save('meta'); }
@@ -236,6 +236,8 @@ function route() {
   if (h.startsWith('box/')) return { v: 'box', id: h.slice(4) };
   if (h === 'box') return { v: 'boxes' };
   if (h === 'find') return { v: 'find' };
+  if (h === 'plan') return { v: 'plan' };
+  if (h === 'wave') return { v: 'wave' };
   if (h === 'ruler') return { v: 'ruler' };
   if (h === 'review') return { v: 'review' };
   if (h === 'colors') return { v: 'colors' };
@@ -267,15 +269,15 @@ function undoBar(v) {
 
 function render() {
   const r = route();
-  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', review: 'box', find: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
+  const tab = { set: 'sets', print: 'sets', box: 'box', boxes: 'box', slot: 'box', plan: 'box', wave: 'box', review: 'box', find: 'box', scanitem: 'scan', ruler: 'scan' }[r.v] || r.v;
   for (const t of ['sets', 'box', 'scan', 'shop', 'settings']) { const e = $('#t-' + t); e.classList.toggle('on', tab === t); e.toggleAttribute('aria-current', tab === t); }
   $('#b-scan').textContent = Object.values(S.scan.items).filter(i => i.status !== 'gespeichert').length || '';
   const n = Object.keys(S.sets).length, set = r.v === 'set' ? S.sets[r.id] : null, it = r.v === 'scanitem' ? S.scan.items[r.id] : null;
-  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') || lastFrom === '#find' ? lastFrom : '#box', find: '#box', scanitem: '#scan', slot: '#box', colors: lastFrom && lastFrom !== '#colors' ? lastFrom : '#settings', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
+  const back = { set: '#sets', box: String(lastFrom).startsWith('#set/') || lastFrom === '#find' ? lastFrom : '#box', find: '#box', plan: '#box', wave: '#box', scanitem: '#scan', slot: '#box', colors: lastFrom && lastFrom !== '#colors' ? lastFrom : '#settings', review: lastFrom === '#settings' ? '#settings' : '#box', ruler: lastFrom && lastFrom !== '#ruler' ? lastFrom : '#scan', print: r.id ? '#set/' + encodeURIComponent(r.id) : '#sets' }[r.v];
   const bk = $('#back'); bk.hidden = !back; if (back) bk.href = back;
   $('#title').textContent = {
     sets: n ? `Sets (${n})` : 'Sets', set: set ? (set.bag ? 'Beutel ' + set.bag : set.num) : 'Set', box: 'Kästchen ' + r.id, boxes: 'Kästchen', find: 'Teil suchen',
-    scan: 'Erfassen', scanitem: it ? 'Kästchen ' + it.box : 'Erfassen', shop: 'Einkauf', settings: 'Mehr', print: 'Etiketten', ruler: 'Lineal', review: 'Kästchen prüfen', colors: 'Farben', slot: 'Platz ' + r.id
+    scan: 'Erfassen', scanitem: it ? 'Kästchen ' + it.box : 'Erfassen', shop: 'Einkauf', settings: 'Mehr', print: 'Etiketten', ruler: 'Lineal', review: 'Kästchen prüfen', colors: 'Farben', slot: 'Platz ' + r.id, plan: 'Plätze vorschlagen', wave: 'Durchgang'
   }[r.v];
   const m = $('#main');
   if (r.v === 'settings') m.innerHTML = vSettings();
@@ -285,6 +287,8 @@ function render() {
   else if (r.v === 'box') m.innerHTML = vBox(r.id);
   else if (r.v === 'boxes') m.innerHTML = vBoxes();
   else if (r.v === 'find') m.innerHTML = vFind();
+  else if (r.v === 'plan') m.innerHTML = vPlan();
+  else if (r.v === 'wave') m.innerHTML = vWave();
   else if (r.v === 'ruler') m.innerHTML = vRuler();
   else if (r.v === 'review') m.innerHTML = vReview();
   else if (r.v === 'colors') m.innerHTML = vColors();
@@ -463,6 +467,7 @@ function vSettings() {
   <h3 class="sec">Kästchenliste</h3>
   <p style="margin:4px 0">${l.updated ? `Stand ${esc(tm(l.updated))} · ${fmt(Object.values(l.boxes || {}).filter(b => b.parts).length)} Kästchen belegt` : 'Noch nicht geladen'}</p>
   ${moveBar()}<div class="row2"><button data-a="locs">Jetzt laden</button></div>
+  ${vPlanSettings()}
   <h3 class="sec">Werkzeuge</h3>
   <div class="row2"><a class="btn" href="#review">Kästchen prüfen</a><a class="btn" href="#ruler">Lineal für Längen</a><a class="btn" href="#colors">Farbtafel</a></div>
   <h3 class="sec">Offline</h3>
@@ -662,11 +667,12 @@ addEventListener('online', net); addEventListener('offline', net);
 (async () => {
   net();
   try {
-    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta', 'slots', 'review', 'moves']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
+    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta', 'slots', 'review', 'moves', 'wave']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
   } catch (e) { toast('Gerätespeicher nicht verfügbar'); }
   const bad = Object.values(S.sets || {}).filter(s => !s || !Array.isArray(s.items) || s.items.some(i => !i || typeof i.qty !== 'number' || typeof i.found !== 'number'));
   if (bad.length) { S.damaged = bad.length; } else { const n = assignBags(); if (n) toast(n + ' Sets haben Beutelnummern bekommen'); }
   try { useVariants(await idb.get('variants')); } catch (e) {}
+  applySlotCount();
   render();
   loadVariants().then(() => { const ae = document.activeElement; if (!(ae && /INPUT|TEXTAREA/.test(ae.tagName))) render(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

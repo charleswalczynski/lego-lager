@@ -87,6 +87,31 @@ async def main():
         await pg.locator('[data-a="inc"][data-s="6075-1"]').first.click(); await W(100)
         check('Abhaken in Kästchen-Ansicht', await ev("S.sets['6075-1'].items[0].found === 1"))
 
+        # Plätze vorschlagen und Durchgang
+        await go('#box'); await W(150)
+        check('Knopf „Plätze vorschlagen“', await pg.locator('a[href="#plan"]').count() == 1)
+        await go('#plan'); await W(150)
+        txt = await pg.inner_text('main')
+        check('Vorschlag mit Teilen und Kästchen', 'Black Knight Castle' in txt and 'Kästchen' in txt, txt[:300])
+        await pg.click('[data-a="pl-all"]'); await W(100); await pg.click('.modal [data-m="1"]'); await W(300)
+        check('Vorschlag übernommen', await ev("S.slots.P2 === '6086-1' && location.hash === '#wave'"), await ev('JSON.stringify(S.slots)'))
+        txt = await pg.inner_text('main')
+        check('Durchgang listet Kästchen 57 und 147', '57' in txt and '147' in txt, txt[:300])
+        await go('#box/57'); await W(150)
+        await pg.click('[data-a="wv-done"]'); await W(300)
+        check('Kästchen erledigt → nächstes', await ev("S.wave.done.includes('57') && location.hash === '#box/147'"), await ev('location.hash'))
+        await go('#slot/P3'); await W(150)
+        check('Freier Platz ohne Kandidaten', 'Alle offenen Sets' in await pg.inner_text('main'))
+        await go('#settings'); await W(150)
+        await pg.fill('#pl-slots', '24'); await pg.dispatch_event('#pl-slots', 'change'); await W(100)
+        check('Anzahl Plätze einstellbar', await ev("SLOTS.length === 24 && S.settings.plan.slots === 24"))
+        await pg.fill('#pl-slots', '1'); await pg.dispatch_event('#pl-slots', 'change'); await W(100)
+        check('Belegte Plätze nicht wegkürzen', await ev("SLOTS.length === 24"))
+        await go('#box'); await W(100)
+        check('24 Plätze angezeigt', await pg.locator('.slots .slot').count() == 24)
+        await go('#settings'); await W(100); await pg.fill('#pl-slots', '12'); await pg.dispatch_event('#pl-slots', 'change'); await W(100)
+        await ev("delete S.slots.P2; S.wave = { done: [], at: null }; save('slots'); save('wave')")
+
         # Sichern und Wiederherstellen
         await go('#settings'); await W(150)
         await pg.click('[data-a="b-save"]'); await W(100); await pg.click('.modal [data-m="1"]'); await W(500)
@@ -235,7 +260,7 @@ async def main():
         await pg.context.set_offline(False); await W(100)
 
         # Alle Ansichten rendern fehlerfrei
-        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find']:
+        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find', '#plan', '#wave']:
             await go(h); await W(120)
         check('Keine JavaScript-Fehler', not errs, errs[:3])
         await b.close()
