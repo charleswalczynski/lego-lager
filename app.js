@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.13';
+const VERSION = '3.14';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -37,7 +37,7 @@ function save(k) {
   if (k === 'sets') { S.meta.changes = (S.meta.changes || 0) + 1; S.meta.changedAt = new Date().toISOString(); save('meta'); }
   clearTimeout(saveT[k]); saveT[k] = setTimeout(() => idb.set(k, S[k]).catch(() => toast('Speichern fehlgeschlagen')), 250); }
 
-let pendingPrint = null, hideDone = true, busy = null, armed = null, query = '', addOpen = false, printNew = true;
+let hideDone = true, busy = null, armed = null, query = '', addOpen = false, printNew = true;
 const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); };
 
 /* ---------- Teilenummern & Standorte ---------- */
@@ -488,7 +488,6 @@ function vPrint(id) {
   if (!r.id) h += `<div class="row2"><button data-a="pnew">${printNew ? 'Zeigt: nur noch nicht gedruckte' : 'Zeigt: alle Sets'} (umschalten)</button></div>`;
   h += `<div class="row2"><button class="pri" data-a="print" ${sets.length ? '' : 'disabled'}>${sets.length} ${sets.length === 1 ? 'Etikett' : 'Etiketten'} drucken</button></div>
   <p class="mut">A4, Skalierung 100 %, an den Linien schneiden.</p>`;
-  if (pendingPrint && pendingPrint.length) h += `<div class="warnbox"><b>Kamen die ${pendingPrint.length} Etiketten aus dem Drucker?</b><div class="row2"><button class="pri" data-a="printok">Ja, als gedruckt markieren</button><button data-a="printno">Nein</button></div></div>`;
   const done = Object.values(S.sets).filter(s => s.printed).sort((x, y) => String(y.added).localeCompare(String(x.added)));
   if (!r.id && done.length) {
     const last = (S.meta.lastPrint || []).filter(n => S.sets[n] && S.sets[n].printed);
@@ -558,15 +557,13 @@ document.addEventListener('click', async ev => {
   if (a === 'toggleadd') { addOpen = !addOpen; render(); if (addOpen) { const i = $('#newset'); if (i) i.focus(); } return; }
   if (a === 'pnew') { printNew = !printNew; render(); return; }
   if (a === 'unprint') { const s = S.sets[el.dataset.s]; if (s) { s.printed = false; save('sets'); render(); toast(`${s.num.replace(/-1$/, '')} wieder bei den ungedruckten`); } return; }
-  if (a === 'printok') { for (const n of pendingPrint || []) if (S.sets[n]) S.sets[n].printed = true; S.meta.lastPrint = pendingPrint || []; pendingPrint = null; save('sets'); save('meta'); render(); toast('Als gedruckt markiert'); return; }
-  if (a === 'printno') { pendingPrint = null; render(); return; }
   if (a === 'unprintlast') { for (const n of S.meta.lastPrint || []) if (S.sets[n]) S.sets[n].printed = false; toast(`${(S.meta.lastPrint || []).length} wieder bei den ungedruckten`); S.meta.lastPrint = []; save('sets'); save('meta'); render(); return; }
   if (a === 'print') {
+    // window.print() muss direkt im Tipp passieren, sonst blockt iOS die Druckvorschau.
+    // Gedruckte lassen sich unten unter „Schon gedruckt“ zurücksetzen.
     const sets = labelsFor(r);
-    // Bilder erst fertig laden, sonst fehlen sie im Druck
-    await Promise.race([Promise.all([...document.querySelectorAll('.sheet img')].map(i => i.complete ? 0 : new Promise(ok => { i.onload = i.onerror = ok; }))), new Promise(ok => setTimeout(ok, 5000))]);
-    // Nicht sofort als gedruckt markieren: unten erscheint ein Knopf zum Bestätigen (nicht im Druck sichtbar)
-    pendingPrint = sets.map(s => s.num); render();
+    for (const s of sets) s.printed = true;
+    S.meta.lastPrint = sets.map(s => s.num); save('sets'); save('meta');
     try { window.print(); } catch (e) { toast('Drucken wird hier nicht unterstützt'); }
     return;
   }
