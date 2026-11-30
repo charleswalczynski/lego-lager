@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.15';
+const VERSION = '3.16';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -31,7 +31,7 @@ const idb = (() => {
   return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) };
 })();
 
-const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, slots: {}, review: { res: {}, photos: {}, refs: {}, prepared: null }, meta: { changes: 0, changedAt: null, lastBackup: null } };
+const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, slots: {}, review: { res: {}, photos: {}, refs: {}, prepared: null }, moves: [], meta: { changes: 0, changedAt: null, lastBackup: null } };
 const saveT = {};
 function save(k) {
   if (k === 'sets') { S.meta.changes = (S.meta.changes || 0) + 1; S.meta.changedAt = new Date().toISOString(); save('meta'); }
@@ -115,6 +115,7 @@ async function loadLocs() {
   }
   for (const k in map) map[k].sort(boxSort);
   S.locs = { map, labels, boxes, rows: n, updated: new Date().toISOString(), src };
+  reapplyMoves(); n = S.locs.rows;
   save('locs');
   return n;
 }
@@ -461,7 +462,7 @@ function vSettings() {
   <div class="row2"><button class="pri" data-a="b-save">Jetzt sichern</button><button data-a="b-list">Wiederherstellen …</button></div><div id="bout"></div>
   <h3 class="sec">Kästchenliste</h3>
   <p style="margin:4px 0">${l.updated ? `Stand ${esc(tm(l.updated))} · ${fmt(Object.values(l.boxes || {}).filter(b => b.parts).length)} Kästchen belegt` : 'Noch nicht geladen'}</p>
-  <div class="row2"><button data-a="locs">Jetzt laden</button></div>
+  ${moveBar()}<div class="row2"><button data-a="locs">Jetzt laden</button></div>
   <h3 class="sec">Werkzeuge</h3>
   <div class="row2"><a class="btn" href="#review">Kästchen prüfen</a><a class="btn" href="#ruler">Lineal für Längen</a><a class="btn" href="#colors">Farbtafel</a></div>
   <h3 class="sec">Offline</h3>
@@ -661,7 +662,7 @@ addEventListener('online', net); addEventListener('offline', net);
 (async () => {
   net();
   try {
-    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta', 'slots', 'review']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
+    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta', 'slots', 'review', 'moves']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
   } catch (e) { toast('Gerätespeicher nicht verfügbar'); }
   const bad = Object.values(S.sets || {}).filter(s => !s || !Array.isArray(s.items) || s.items.some(i => !i || typeof i.qty !== 'number' || typeof i.found !== 'number'));
   if (bad.length) { S.damaged = bad.length; } else { const n = assignBags(); if (n) toast(n + ' Sets haben Beutelnummern bekommen'); }

@@ -21,20 +21,21 @@ Charles (Mainz) hat eine sehr große Lego-Sammlung, geschätzt etwa 100.000 Teil
 Ablauf im Keller: eine Schublade bzw. ein Kästchen holen, in der App öffnen, Teile auf die Plätze P1–P12 verteilen. Ist ein Platz voll oder ein Set fertig, kommt alles in den Beutel. Danach wird der Platz freigegeben. Gekauft bzw. geplant: offene, stapelbare Sichtlagerkästen für die Tüten-Teile, damit der Boden frei wird.
 
 ## Wo was liegt
-- **App:** https://charleswalczynski.github.io/lego-lager/ – PWA, Code im Repo `charleswalczynski/lego-lager` (GitHub Pages). Aktuell **Version 3.15**.
+- **App:** https://charleswalczynski.github.io/lego-lager/ – PWA, Code im Repo `charleswalczynski/lego-lager` (GitHub Pages). Aktuell **Version 3.16**.
 - **Google-Tabelle** „Lego-Lager – Kästchen erfassen“ (ID `1HekhfF-EKmACBOsQTrKQqGOHZBXGsLlwcpCUyETmbHQ`):
   - Blatt **Kästchen**: Spalten Nr, Teilenummer(n), Bezeichnung, Notiz. **Zeile = Kästchennummer + 2.**
   - Blatt **Protokoll**: jede Änderung. Korrekturen durch Claude stehen mit „(Claude)“ als Quelle drin: Zeit, Quelle, Kästchen, Zeile, alt, alt-Name, –, neu.
-- **Apps Script v5:** an die Tabelle gebunden, als Web-App bereitgestellt, mit Token. Aktionen: ping, read, write, merge, backup, backups, restore, photos, photo. Vorlage `apps-script.gs`. Bei Änderungen: Code ersetzen → „Bereitstellungen verwalten“ → **Neue Version**.
+- **Apps Script v6:** an die Tabelle gebunden, als Web-App bereitgestellt, mit Token. Aktionen: ping, read, write, merge, move, backup, backups, restore, photos, photo. Vorlage `apps-script.gs`. Bei Änderungen: Code ersetzen → „Bereitstellungen verwalten“ → **Neue Version**.
 - **Google Drive:** Ordner „Lego-Lager Sicherungen“ (automatische JSON-Sicherungen) und „Lego-Lager Fotos“ (`<Nr>.jpg` je Kästchen).
 - **Rebrickable:** Teilelisten (eigener API-Schlüssel in der App). **Brickognize:** Teileerkennung per Foto.
 - **Fortschritt der Sets** (gefunden, fertig, Beutel, Plätze, gedruckt) liegt **nur auf dem iPhone** und wird automatisch nach Drive gesichert.
 
-## Was die App kann (v3.15)
+## Was die App kann (v3.16)
 - **Sets:** Liste, Set-Ansicht mit großem Teilebild (antippen = Zoom), Knöpfe **+1 / −1 / ✓**. Bei ✓ kommt eine Rückfrage, wenn noch Teile fehlen. Die Farbskala zeigt alle Töne derselben Farbfamilie hell→dunkel mit Position. Unter „Mehr → Farbtafel“ gibt es eine Übersicht aller Farben.
-- **Teil suchen** (oben im Tab Kästchen, offline): „Hab ich das Teil schon und wo?“ Suche nach Nummer/Name (deutsche Begriffe werden auf Rebrickable-Englisch abgebildet, 2 x 2 = 2x2), Treffer mit Bild und Kästchennummer, Varianten als Hinweis, Galerie aller belegten Kästchen nach Form. Teilekatalog einmal mit WLAN laden (IndexedDB 'cat'). Kamera offline: kommt in die native App (iOS Vision gegen Kästchenfotos, vorher Trefferquote messen).
+- **Teil suchen** (v3.16, oben im Tab Kästchen, offline): „Hab ich das Teil schon und wo?“ Suche nach Nummer/Name (deutsche Begriffe werden auf Rebrickable-Englisch abgebildet, 2 x 2 = 2x2), Treffer mit Bild und Kästchennummer, Varianten als Hinweis, Galerie aller belegten Kästchen nach Form. Teilekatalog einmal mit WLAN laden (IndexedDB 'cat'). Kamera offline: kommt in die native App (iOS Vision gegen Kästchenfotos, vorher Trefferquote messen).
 - **Kästchen-Ansicht:** zeigt zu einem Kästchen, welche Sets auf den Plätzen etwas daraus brauchen. Darunter zugeklappt „Andere Sets ohne Platz“: offene Sets ohne Platz, die ebenfalls etwas aus dem Kästchen brauchen.
 - **Erfassen** (offline): Kästchennummer + Foto → oben erkennen → Teilenummer bestätigen → in die Tabelle speichern. Danach geht es automatisch zurück zur Liste. Bei Duplikatverdacht (gleiche Nummer oder Rebrickable-Variante in einem anderen Kästchen): „Im Keller prüfen“ vormerken oder „Zusammengeführt in Kästchen …“.
+- **Kästchen umziehen** (v3.15): Kästchen → „Umziehen“ → neue Nummer; Ziel belegt → Zusammenlegen oder Tauschen. Offline möglich (Warteschlange, „Übernehmen“ oben). Skript-Aktion `move` prüft beide Zeilen, schreibt alles oder nichts, protokolliert und benennt Fotos um (frühere Fotos eines leeren Ziels → `frueher_<Nr>_…`).
 - **Kästchen prüfen** (Mehr): Fotos ähnlicher Kästchen nebeneinander, um Fehlzuordnungen zu finden.
 - **Lineal** für Längen (kalibriert mit einem 1×4-Stein), **Undo/Redo**, **Einkaufsliste** (fehlende Teile, CSV-Export).
 - **Etiketten:** A6 (4 pro A4) als Voreinstellung, A5 (2 pro A4) wählbar. Beim Tippen auf „Drucken“ werden die Sets als gedruckt markiert. Zurücksetzen geht unter „Schon gedruckt – zurücksetzen“, entweder „Letzten Druck zurücknehmen“ oder je Set „Nochmal“. Auf dem iPhone darf zwischen Tippen und `window.print()` nichts Asynchrones passieren, sonst erscheint keine Druckvorschau. Dialoge sind beim Druck ausgeblendet.

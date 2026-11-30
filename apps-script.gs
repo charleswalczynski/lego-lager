@@ -11,7 +11,7 @@ const SHEET = 'Kästchen';
 const LOG_SHEET = 'Protokoll';
 const PHOTO_FOLDER = 'Lego-Lager Fotos';
 const BACKUP_FOLDER = 'Lego-Lager Sicherungen';
-const SCRIPT_VERSION = 5;
+const SCRIPT_VERSION = 6;
 
 function doGet(e) { return handle_(e && e.parameter ? e.parameter : {}); }
 function doPost(e) {
@@ -43,6 +43,7 @@ function handle_(p) {
     }
     if (p.action === 'write') return write_(ss, sh, data, p);
     if (p.action === 'merge') return merge_(ss, sh, data, p);
+    if (p.action === 'move') return move_(ss, sh, data, p);
     if (p.action === 'backup') return backup_(ss, p);
     if (p.action === 'backups') return listBackups_();
     if (p.action === 'restore') return restore_(p);
@@ -135,6 +136,77 @@ function merge_(ss, sh, data, p) {
   clear.forEach((c, k) => log_(ss, [new Date(), p.client || '', c.box, c.idx + 1, before.clear[k].parts, before.clear[k].name, before.clear[k].note, '', '', '', 'Zusammenführung: geleert, Inhalt nach ' + into.box + ' – ' + tag, '']));
   if (!ok) return out_({ ok: false, step: 'gegenpruefung', error: 'Nach dem Schreiben stimmt die Tabelle nicht.', written: wi, cleared: wc });
   return out_({ ok: true, already: already, row: into.idx + 1, written: wi, cleared: wc.map(w => w.box), photo: photo });
+}
+
+/**
+ * Umziehen (Version 6): Inhalt eines Kästchens bekommt eine andere Nummer – alles oder nichts.
+ * mode: 'move' (Ziel war leer, Quelle wird frei), 'swap' (beide tauschen), 'merge' (Ziel behält seins und bekommt dazu, Quelle wird frei).
+ * rows: [{ box, expect, parts, name, note }] – gewünschter Endzustand, von der App berechnet; expect = Teilenummer vorher.
+ * Fotos in „Lego-Lager Fotos“ werden mit umbenannt (<Nr>.jpg, <Nr>_alt_….jpg usw.).
+ */
+function move_(ss, sh, data, p) {
+  const from = String(p.from || '').trim(), to = String(p.to || '').trim(), mode = String(p.mode || '');
+  if (!/^\d+$/.test(from) || !/^\d+$/.test(to) || from === to) return out_({ ok: false, step: 'pruefen', error: 'Quelle und Ziel müssen zwei verschiedene Kästchennummern sein.' });
+  if (['move', 'swap', 'merge'].indexOf(mode) < 0) return out_({ ok: false, step: 'pruefen', error: 'Unbekannte Umzugsart: ' + mode });
+  let rws;
+  try {
+    rws = (p.rows || []).map(r => ({ box: String(r.box || '').trim(), expect: String(r.expect == null ? '' : r.expect).trim(), parts: String(r.parts || '').trim(), name: String(r.name || '').trim(), note: String(r.note || '').trim() }));
+    const boxes = rws.map(r => r.box).sort();
+    if (boxes.join(',') !== [from, to].sort().join(',')) throw new Error('Umzug muss genau die Kästchen ' + from + ' und ' + to + ' betreffen.');
+    rws.forEach(r => {
+      let idx = -1;
+      for (let i = 1; i < data.length; i++) if (data[i][0].trim() === r.box) { if (idx >= 0) throw new Error('Kästchen ' + r.box + ' steht mehrfach in Spalte A.'); idx = i; }
+      if (idx < 0) throw new Error('Kästchen ' + r.box + ' nicht in Spalte A gefunden.');
+      r.idx = idx;
+    });
+  } catch (e) { return out_({ ok: false, step: 'pruefen', error: e.message }); }
+  const cur = idx => ({ parts: data[idx][1].trim(), name: data[idx][2].trim(), note: data[idx][3].trim() });
+  const before = rws.map(r => cur(r.idx));
+  const already = rws.every((r, k) => before[k].parts === r.parts && before[k].name === r.name && before[k].note === r.note);
+  if (!already) for (let k = 0; k < rws.length; k++) if (before[k].parts !== rws[k].expect) return out_({ ok: false, step: 'konflikt', error: 'Kästchen ' + rws[k].box + ' hat inzwischen einen anderen Inhalt.', current: before[k], box: rws[k].box });
+  if (!already) {
+    rws.forEach(r => sh.getRange(r.idx + 1, 2, 1, 3).setNumberFormat('@').setValues([[r.parts, r.name, r.note]]));
+    SpreadsheetApp.flush();
+  }
+  const back = rws.map(r => { const x = sh.getRange(r.idx + 1, 1, 1, 4).getDisplayValues()[0]; return { box: x[0].trim(), parts: x[1].trim(), name: x[2].trim(), note: x[3].trim() }; });
+  const ok = rws.every((r, k) => back[k].box === r.box && back[k].parts === r.parts && back[k].name === r.name && back[k].note === r.note);
+  let photo = null;
+  if (ok && !already) { try { photo = movePhotos_(mode, from, to); } catch (e) { photo = { error: String(e && e.message || e) }; } }
+  const label = { move: 'Umzug', swap: 'Tausch', merge: 'Umzug (zusammengelegt)' }[mode] + ' ' + from + ' → ' + to + ': ' + (already ? 'war schon so eingetragen' : (ok ? 'ok' : 'ABWEICHUNG'));
+  rws.forEach((r, k) => log_(ss, [new Date(), p.client || '', r.box, r.idx + 1, before[k].parts, before[k].name, before[k].note, back[k].parts, back[k].name, back[k].note, label, photo && photo.renamed ? photo.renamed.join('; ') : (photo && photo.error ? 'Fotos: ' + photo.error : '')]));
+  if (!ok) return out_({ ok: false, step: 'gegenpruefung', error: 'Nach dem Schreiben stimmt die Tabelle nicht.', written: back });
+  return out_({ ok: true, already: already, rows: back.map((b, k) => ({ box: b.box, row: rws[k].idx + 1, parts: b.parts, name: b.name, note: b.note })), photo: photo });
+}
+
+/** Fotos eines Kästchens: Name beginnt mit der Nummer, danach Punkt, _, - oder Leerzeichen. */
+function photoFolders_() {
+  const out = [], seen = {};
+  const add = f => { if (f && !f.isTrashed() && !seen[f.getId()]) { seen[f.getId()] = 1; out.push(f); } };
+  const id = PropertiesService.getScriptProperties().getProperty('photoFolder');
+  if (id) { try { add(DriveApp.getFolderById(id)); } catch (e) {} }
+  const it = DriveApp.getFoldersByName(PHOTO_FOLDER); while (it.hasNext()) add(it.next());
+  return out;
+}
+function boxPhotos_(box) {
+  const re = new RegExp('^0*' + box + '(?=[._\\- ])'), files = [], seen = {};
+  photoFolders_().forEach(fo => { const fi = fo.getFiles(); while (fi.hasNext()) { const f = fi.next(); if (!f.isTrashed() && !seen[f.getId()] && re.test(f.getName())) { seen[f.getId()] = 1; files.push(f); } } });
+  return files;
+}
+function movePhotos_(mode, from, to) {
+  const fa = boxPhotos_(from), fb = boxPhotos_(to), renamed = [];
+  const ts = Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyyyMMdd-HHmmss');
+  const rest = (f, box) => f.getName().replace(new RegExp('^0*' + box), '');
+  const ren = (f, name) => { renamed.push(f.getName() + ' → ' + name); f.setName(name); };
+  if (mode === 'swap') {
+    fa.forEach(f => ren(f, to + rest(f, from)));
+    fb.forEach(f => ren(f, from + rest(f, to)));
+  } else if (mode === 'merge') {
+    fa.forEach(f => ren(f, to + '_aus_' + from + rest(f, from)));
+  } else {
+    fb.forEach(f => ren(f, 'frueher_' + to + '_' + ts + '_' + f.getName()));
+    fa.forEach(f => ren(f, to + rest(f, from)));
+  }
+  return { renamed: renamed };
 }
 
 /** Alle Fotos aus „Lego-Lager Fotos“ (auch gleichnamige Ordner und Unterordner) auflisten. */

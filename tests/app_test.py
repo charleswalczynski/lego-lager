@@ -13,13 +13,14 @@ const of = window.fetch;
 const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(x => x.toString(16).padStart(2, '0')).join('');
 window.fetch = async (u, o) => {
   if (String(u).startsWith('https://script.google.com/')) {
-    const p = JSON.parse(o.body); window.__calls.push(p.action + ':' + (p.box || (p.into && p.into.box) || p.label || ''));
+    const p = JSON.parse(o.body); window.__calls.push(p.action + ':' + (p.box || (p.into && p.into.box) || (p.from && p.from + '>' + p.to) || p.label || ''));
     const R = x => new Response(JSON.stringify(x));
     if (p.action === 'ping') return R({ ok: true, version: 5, spreadsheet: 'Test', filled: 2 });
     if (p.action === 'photos') return R({ ok: true, files: [{ id: 'p57', name: '57.JPG', size: 1, updated: '2026-01-01' }, { id: 'p123', name: '123.jpg', size: 1, updated: '2026-01-01' }, { id: 'p123b', name: '123_alt_x.jpg', size: 1, updated: '2026-01-02' }] });
     if (p.action === 'photo') { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20); return R({ ok: true, id: p.id, name: p.id + '.jpg', mime: 'image/jpeg', data: c.toDataURL('image/jpeg').split(',')[1] }); }
     if (p.action === 'read') return R({ ok: true, rows: [['57', '4623', 'Platte 1x2 mit Arm', ''], ['147', '3001', 'Stein 2x4', ''], ['62', '', '', ''], ['70', '', '', '']] });
     if (p.action === 'write') return R({ ok: true, row: +p.box + 2, written: { box: p.box, parts: p.parts, name: p.name, note: p.note } });
+    if (p.action === 'move') return R({ ok: true, rows: p.rows.map(r => ({ box: r.box, row: +r.box + 2, parts: r.parts, name: r.name, note: r.note })), photo: { renamed: [] } });
     if (p.action === 'merge') return R({ ok: true, row: 59, written: { box: p.into.box, parts: p.into.parts, name: p.into.name, note: p.into.note }, cleared: p.clear.map(c => c.box) });
     if (p.action === 'backup') { if (await sha(p.data) !== p.sha) return R({ ok: false, step: 'uebertragung', error: 'x' }); const f = { id: 'f' + window.__drive.length, name: 'S' + window.__drive.length + (p.label ? '_' + p.label : '') + '.json', data: p.data, date: new Date(Date.now() + window.__drive.length * 1000).toISOString() }; window.__drive.push(f); return R({ ok: true, name: f.name, sha: p.sha, size: p.data.length, url: 'u' }); }
     if (p.action === 'backups') return R({ ok: true, list: window.__drive.map(f => ({ id: f.id, name: f.name, size: f.data.length, date: f.date })).reverse() });
@@ -203,6 +204,35 @@ async def main():
         check('Zurück aus Kästchen führt zur Suche', await ev("document.querySelector('#back').getAttribute('href') === '#find'"))
         await go('#find'); await W(200)
         check('Suchbegriff bleibt erhalten', await pg.input_value('#findq') == '4623')
+        # Kästchen umziehen: offline 147 → 70, später übernehmen
+        await go('#settings'); await W(100); await pg.click('[data-a="locs"]'); await W(400)
+        await pg.context.set_offline(True); await W(100)
+        await go('#box/147'); await W(200)
+        await pg.click('[data-a="m-ask"]'); await W(100); await pg.fill('#mvto', '70'); await W(50)
+        check('Umzug: Ziel frei angezeigt', 'frei' in await pg.inner_text('#mvinfo'))
+        await pg.click('.modal [data-m="1"]'); await W(100); await pg.click('.modal [data-m="1"]'); await W(300)
+        check('Umzug offline sofort auf dem iPhone', await ev("location.hash === '#box/70' && S.locs.boxes['70'].parts === '3001' && S.locs.boxes['147'].parts === '' && locate({ part: '3001', bl: [] }).boxes.join() === '70' && S.moves.length === 1 && S.moves[0].status === 'offen'"), await ev('JSON.stringify([S.locs.boxes, S.moves])'))
+        check('Umzug offline: noch nichts gesendet', not await ev("window.__calls.some(c => c.startsWith('move:'))"))
+        check('Hinweis „noch nicht in der Tabelle“', 'noch nicht in der Tabelle' in await pg.inner_text('main'))
+        await pg.context.set_offline(False); await W(100)
+        await go('#settings'); await W(100); await pg.click('[data-a="locs"]'); await W(400)
+        check('Kästchenliste neu laden behält offenen Umzug', await ev("S.locs.boxes['70'].parts === '3001' && S.locs.boxes['147'].parts === '' && S.moves[0].status === 'offen'"))
+        await pg.click('[data-a="m-sync"]'); await W(400)
+        check('Umzug übernommen', await ev("S.moves[0].status === 'fertig' && window.__calls.includes('move:147>70')"), await ev('window.__calls'))
+        # Ziel belegt: Tauschen 57 ↔ 70 (online, geht direkt raus)
+        await go('#box/57'); await W(200)
+        await pg.click('[data-a="m-ask"]'); await W(100); await pg.fill('#mvto', '70'); await W(50)
+        check('Umzug: Ziel belegt angezeigt', 'belegt' in await pg.inner_text('#mvinfo'))
+        await pg.click('.modal [data-m="1"]'); await W(100); await pg.click('.modal [data-m="2"]'); await W(500)
+        check('Tauschen', await ev("S.locs.boxes['57'].parts === '3001' && S.locs.boxes['70'].parts === '4623' && window.__calls.includes('move:57>70') && S.moves.every(m => m.status === 'fertig')"), await ev('JSON.stringify(S.locs.boxes)'))
+        # Zusammenlegen offline und verwerfen
+        await pg.context.set_offline(True); await W(100)
+        await go('#box/57'); await W(200)
+        await pg.click('[data-a="m-ask"]'); await W(100); await pg.fill('#mvto', '70'); await pg.click('.modal [data-m="1"]'); await W(100); await pg.click('.modal [data-m="1"]'); await W(300)
+        check('Zusammenlegen', await ev("S.locs.boxes['70'].parts === '4623, 3001' && S.locs.boxes['57'].parts === '' && /zusammengelegt aus 57/.test(S.locs.boxes['70'].note)"), await ev("JSON.stringify(S.locs.boxes['70'])"))
+        await pg.click('[data-a="m-drop"]'); await W(100); await pg.click('.modal [data-m="1"]'); await W(300)
+        check('Verwerfen stellt alten Stand her', await ev("S.locs.boxes['57'].parts === '3001' && S.locs.boxes['70'].parts === '4623' && !S.moves.some(m => m.status !== 'fertig')"), await ev('JSON.stringify(S.locs.boxes)'))
+        await pg.context.set_offline(False); await W(100)
 
         # Alle Ansichten rendern fehlerfrei
         for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find']:
