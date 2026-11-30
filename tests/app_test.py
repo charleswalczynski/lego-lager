@@ -152,6 +152,20 @@ async def main():
         await go('#colors'); await W(150)
         check('Farbtafel', 'Grün' in await pg.inner_text('main'))
 
+        # Etiketten: erst nach Rückfrage als gedruckt
+        await ev("window.print = () => {}; for (const s of Object.values(S.sets)) s.printed = false; S.settings.label = ''; save('sets')")
+        await go('#print'); await W(200)
+        check('A6 voreingestellt', await pg.locator('.sheet.a6').count() >= 1)
+        await pg.click('[data-a="print"]'); await W(500)
+        await pg.click('.modal [data-m="0"]'); await W(150)
+        check('Abbrechen markiert nichts', await ev("Object.values(S.sets).every(s => !s.printed)"))
+        await pg.click('[data-a="print"]'); await W(500)
+        await pg.click('.modal .pri'); await W(150)
+        check('Ja markiert alle', await ev("Object.values(S.sets).every(s => s.printed)"))
+        await pg.click('summary:has-text("Schon gedruckt")'); await W(100)
+        await pg.click('[data-a="unprintlast"]'); await W(150)
+        check('Letzten Druck zurücknehmen', await ev("Object.values(S.sets).every(s => !s.printed)"))
+
         # Lineal
         await go('#ruler'); await W(150); await pg.click('[data-a="r-cal"]'); await pg.click('[data-a="r-plus2"]'); await pg.click('[data-a="r-cal"]'); await W(100)
         check('Lineal kalibrieren', await ev('S.settings.pxmm > 6'))

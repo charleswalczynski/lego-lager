@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.11';
+const VERSION = '3.12';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -487,7 +487,16 @@ function vPrint(id) {
   <div class="row2"><select id="lsize" aria-label="Format"><option value="a5" ${size === 'a5' ? 'selected' : ''}>A5 – 2 pro A4-Blatt</option><option value="a6" ${size === 'a6' ? 'selected' : ''}>A6 – 4 pro A4-Blatt</option></select></div>`;
   if (!r.id) h += `<div class="row2"><button data-a="pnew">${printNew ? 'Zeigt: nur noch nicht gedruckte' : 'Zeigt: alle Sets'} (umschalten)</button></div>`;
   h += `<div class="row2"><button class="pri" data-a="print" ${sets.length ? '' : 'disabled'}>${sets.length} ${sets.length === 1 ? 'Etikett' : 'Etiketten'} drucken</button></div>
-  <p class="mut">A4, Skalierung 100 %, an den Linien schneiden.</p></div>`;
+  <p class="mut">A4, Skalierung 100 %, an den Linien schneiden.</p>`;
+  const done = Object.values(S.sets).filter(s => s.printed).sort((x, y) => String(y.added).localeCompare(String(x.added)));
+  if (!r.id && done.length) {
+    const last = (S.meta.lastPrint || []).filter(n => S.sets[n] && S.sets[n].printed);
+    h += `<details><summary>Schon gedruckt (${done.length}) – zurücksetzen</summary>
+    ${last.length ? `<div class="row2"><button data-a="unprintlast">Letzten Druck zurücknehmen (${last.length})</button></div>` : ''}
+    <p class="mut" style="font-size:14px">Neueste Sets zuerst. Antippen, um ein Set wieder zu den ungedruckten zu legen.</p>
+    ${done.map(s => `<div class="row2" style="align-items:center"><span style="flex:1"><b>${esc(s.bag || '–')}</b> ${esc(s.num.replace(/-1$/, ''))} · ${esc(s.name)}</span><button data-a="unprint" data-s="${esc(s.num)}" style="flex:none">Nochmal</button></div>`).join('')}</details>`;
+  }
+  h += `</div>`;
   if (!sets.length) return h + '<p class="empty">Alle Sets haben schon ein Etikett. Oben auf „alle Sets“ umschalten, um sie erneut zu drucken.</p>';
   for (let i = 0; i < sets.length; i += per) {
     h += `<div class="sheet ${size}">` + sets.slice(i, i + per).map(s => {
@@ -547,11 +556,17 @@ document.addEventListener('click', async ev => {
   if (a !== 'del') armed = null;
   if (a === 'toggleadd') { addOpen = !addOpen; render(); if (addOpen) { const i = $('#newset'); if (i) i.focus(); } return; }
   if (a === 'pnew') { printNew = !printNew; render(); return; }
+  if (a === 'unprint') { const s = S.sets[el.dataset.s]; if (s) { s.printed = false; save('sets'); render(); toast(`${s.num.replace(/-1$/, '')} wieder bei den ungedruckten`); } return; }
+  if (a === 'unprintlast') { for (const n of S.meta.lastPrint || []) if (S.sets[n]) S.sets[n].printed = false; toast(`${(S.meta.lastPrint || []).length} wieder bei den ungedruckten`); S.meta.lastPrint = []; save('sets'); save('meta'); render(); return; }
   if (a === 'print') {
     const sets = labelsFor(r);
-    for (const s of sets) s.printed = true;
-    save('sets');
-    try { window.print(); } catch (e) { toast('Drucken wird hier nicht unterstützt'); }
+    try { window.print(); } catch (e) { toast('Drucken wird hier nicht unterstützt'); return; }
+    // Erst nach Rückfrage als gedruckt markieren – den Druckdialog öffnen heißt noch nicht drucken.
+    setTimeout(async () => {
+      if (!await ask(`<h3>Etiketten gedruckt?</h3><p>${sets.length} ${sets.length === 1 ? 'Etikett' : 'Etiketten'}. Nur wenn sie wirklich aus dem Drucker kamen, werden sie als gedruckt markiert.</p>`, 'Ja, gedruckt')) { toast('Nicht markiert – sie bleiben in der Liste'); return; }
+      for (const s of sets) s.printed = true;
+      S.meta.lastPrint = sets.map(s => s.num); save('sets'); save('meta'); render();
+    }, 300);
     return;
   }
   if (a === 'add') { const v = $('#newset').value.trim(); if (v) addSet(v); return; }
