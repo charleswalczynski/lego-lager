@@ -1,0 +1,3 @@
+# Teilepaare, die Rebrickable als Variante führt, die beim Sortieren aber klar verschieden sind.
+# Eine Zeile pro Paar. Danach tools/build_variants.py neu laufen lassen.
+3941 92947   # Stein rund 2x2 mit Achsloch: glatt vs. mit Rillen
