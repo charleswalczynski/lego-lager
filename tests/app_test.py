@@ -26,6 +26,12 @@ window.fetch = async (u, o) => {
     if (p.action === 'restore') { const f = window.__drive.find(x => x.id === p.id); return R({ ok: true, name: f.name, data: f.data, sha: await sha(f.data) }); }
   }
   if (String(u).includes('/lego/parts/?part_nums=')) { const nums = decodeURIComponent(new URL(u).searchParams.get('part_nums')).split(','); return new Response(JSON.stringify({ results: nums.map(n => ({ part_num: n, part_img_url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' })) })); }
+  if (String(u).includes('/lego/part_categories/')) return new Response(JSON.stringify({ count: 2, next: null, results: [{ id: 11, name: 'Bricks' }, { id: 19, name: 'Tiles' }] }));
+  if (String(u).includes('/lego/parts/?page_size=')) return new Response(JSON.stringify({ count: 4, next: null, results: [
+    { part_num: '3001', name: 'Brick 2 x 4', part_cat_id: 11, part_img_url: 'https://cdn.rebrickable.com/media/parts/ldraw/4/3001.png', external_ids: { BrickLink: ['3001'] } },
+    { part_num: '3069b', name: 'Tile 1 x 2 with Groove', part_cat_id: 19, part_img_url: null, external_ids: { BrickLink: ['3069b'] } },
+    { part_num: '2432', name: 'Tile, Modified 1 x 2 with Bar Handle', part_cat_id: 19, part_img_url: null, external_ids: {} },
+    { part_num: '3001pr0001', name: 'Brick 2 x 4 with Print', part_cat_id: 11, print_of: '3001', part_img_url: null, external_ids: {} }] }));
   if (String(u).includes('rebrickable') || String(u).includes('brickognize')) return new Response('{}', { status: 200 });
   return of(u, o);
 };
@@ -169,8 +175,37 @@ async def main():
         await go('#ruler'); await W(150); await pg.click('[data-a="r-cal"]'); await pg.click('[data-a="r-plus2"]'); await pg.click('[data-a="r-cal"]'); await W(100)
         check('Lineal kalibrieren', await ev('S.settings.pxmm > 6'))
 
+        # Teil suchen (offline): Kästchenliste, Katalog, Synonyme, Varianten
+        await ev("S.settings.key = 'k'; S.locs.map['3069b'] = ['406']; S.locs.boxes['406'] = { parts: '3069b', name: 'Fliese 1x2', note: '' }; S.locs.updated = 'x' + Date.now()")
+        await go('#box'); await W(150); await pg.click('a[href="#find"]'); await W(200)
+        check('Suche über Kästchen-Tab erreichbar', await ev("location.hash === '#find'"))
+        await pg.fill('#findq', '4623'); await W(400)
+        check('Suche nach Nummer zeigt Kästchen 57', '57' in await pg.inner_text('#findres') and await pg.locator('#findres .frow.own').count() >= 1, await pg.inner_text('#findres'))
+        await pg.click('[data-a="f-load"]'); await W(2500)
+        check('Katalog geladen, Drucke weggelassen', await ev("CAT.n === 3 && !CAT.parts.some(p => p[0] === '3001pr0001')"), await ev('CAT.n'))
+        check('Katalog in IndexedDB gespeichert', await ev("idb.get('cat').then(c => c && c.parts.length === 3)"))
+        await pg.fill('#findq', 'fliese 1x2 griff'); await W(400)
+        t = await pg.inner_text('#findres')
+        check('Deutsch → Englisch (fliese griff → 2432, nicht erfasst)', '2432' in t and 'Nicht in deinen Kästchen' in t, t[:300])
+        await pg.fill('#findq', 'stein 2 x 4'); await W(400)
+        t = await pg.inner_text('#findres')
+        check('Maße normalisiert, eigenes Kästchen zuerst', t.find('3001') >= 0 and '147' in t, t[:300])
+        await pg.fill('#findq', '3069'); await W(400)
+        t = await pg.inner_text('#findres')
+        check('Nummernanfang findet 3069b in Kästchen 406', '406' in t, t[:300])
+        r = await ev("() => { CAT.parts.push(['2444', 'Plate, Modified 2 x 2 with Pin Hole', 14, '', '']); CAT.n++; S.locs.map['10247'] = ['194']; S.locs.updated = 'y' + Date.now(); const e = fSearch('2444')[0]; return e && e.nearL.map(x => x.via + ':' + x.boxes.join()); }")
+        check('Variante als Hinweis (2444 → 10247 in 194)', r == ['10247:194'], r)
+        await pg.fill('#findq', ''); await W(400)
+        check('Galerie nach Form ohne Suchbegriff', await pg.locator('details.gal').count() >= 1)
+        await pg.locator('details.gal summary').first.click(); await W(200)
+        check('Galerie zeigt Teile mit Kästchennummer', await pg.locator('.ggrid .gt').count() >= 1)
+        await pg.fill('#findq', '4623'); await W(400); await pg.locator('#findres .fhave a.nr').first.click(); await W(200)
+        check('Zurück aus Kästchen führt zur Suche', await ev("document.querySelector('#back').getAttribute('href') === '#find'"))
+        await go('#find'); await W(200)
+        check('Suchbegriff bleibt erhalten', await pg.input_value('#findq') == '4623')
+
         # Alle Ansichten rendern fehlerfrei
-        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors']:
+        for h in ['#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find']:
             await go(h); await W(120)
         check('Keine JavaScript-Fehler', not errs, errs[:3])
         await b.close()

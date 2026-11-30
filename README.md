@@ -49,13 +49,14 @@ Das Skript prüft vor jedem Schreiben, ob die Zeile noch so aussieht wie erwarte
 ## Ablauf in der App (Kurzfassung)
 - **Erfassen** (Keller, offline): Kästchennummer + Foto → oben mit Internet: Erkennen → Bestätigen → In Tabelle speichern. Duplikat-Verdacht: „Im Keller prüfen – vormerken“ oder „Zusammengeführt in anderes Kästchen …“. Längen mit dem **Lineal** messen (einmal mit einem 1×4-Stein kalibrieren).
 - **Plätze P1–P12**: Sammelkästchen vor dir, je ein Set. Tab **Kästchen** → Platz antippen → Set wählen.
+- **Teil suchen** (Tab Kästchen, oben, offline): Nummer oder Name auf Deutsch/Englisch → „Hast du in Kästchen X“, sonst ähnliche Varianten oder „nicht in deinen Kästchen“. Ohne Suchbegriff: alle belegten Kästchen mit Bild nach Form. Einmal mit WLAN „Teilekatalog laden“ (Rebrickable, alle Teile ohne Drucke, ca. 2 Min.; Bilder der eigenen Teile werden offline gespeichert).
 - **Kästchen-Ansicht**: Schublade holen, Nummer öffnen, auf die Plätze verteilen (Knöpfe +1 / −1 / ✓, Rückgängig unten). „Am meisten gesucht“ sagt, welche Schublade als Nächstes lohnt.
 - Platz voll oder Set fertig: in den Beutel kippen → Platz freigeben. Fertiges Set: „Als eingebeutelt markieren“.
 
 ---
 
 ## Entwicklung
-- Reine Web-App ohne Build: `index.html`, `app.js` (Sets, Navigation, Einstellungen), `scan.js` (Erfassen, Skript-Aufrufe), `backup.js` (Kästchen, Plätze, Lineal, Sicherung), `sw.js` (Offline-Cache).
+- Reine Web-App ohne Build: `index.html`, `app.js` (Sets, Navigation, Einstellungen), `scan.js` (Erfassen, Skript-Aufrufe), `backup.js` (Kästchen, Plätze, Lineal, Sicherung), `review.js` (Kästchen prüfen), `find.js` (Teil suchen, Teilekatalog; Suchlogik ohne DOM, für die native App übertragbar), `sw.js` (Offline-Cache).
 - **Version ändern**: `python3 tools/bump.py 3.7` (setzt alle Stellen auf einmal).
 - **Tests**: `python3 tests/run.py` – prüft Versionen, Syntax, die Skript-Logik (Node) und die App end-to-end in einem Test-Browser mit nachgebildetem Netzwerk. Braucht Node, Python mit `playwright` und Chrome.
 - Daten bleiben kompatibel: Sicherungen sind JSON mit `app: "lego-lager"`, `sets`, `slots`.

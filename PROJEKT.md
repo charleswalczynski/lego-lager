@@ -21,7 +21,7 @@ Charles (Mainz) hat eine sehr große Lego-Sammlung, geschätzt etwa 100.000 Teil
 Ablauf im Keller: eine Schublade bzw. ein Kästchen holen, in der App öffnen, Teile auf die Plätze P1–P12 verteilen. Ist ein Platz voll oder ein Set fertig, kommt alles in den Beutel. Danach wird der Platz freigegeben. Gekauft bzw. geplant: offene, stapelbare Sichtlagerkästen für die Tüten-Teile, damit der Boden frei wird.
 
 ## Wo was liegt
-- **App:** https://charleswalczynski.github.io/lego-lager/ – PWA, Code im Repo `charleswalczynski/lego-lager` (GitHub Pages). Aktuell **Version 3.14**.
+- **App:** https://charleswalczynski.github.io/lego-lager/ – PWA, Code im Repo `charleswalczynski/lego-lager` (GitHub Pages). Aktuell **Version 3.15**.
 - **Google-Tabelle** „Lego-Lager – Kästchen erfassen“ (ID `1HekhfF-EKmACBOsQTrKQqGOHZBXGsLlwcpCUyETmbHQ`):
   - Blatt **Kästchen**: Spalten Nr, Teilenummer(n), Bezeichnung, Notiz. **Zeile = Kästchennummer + 2.**
   - Blatt **Protokoll**: jede Änderung. Korrekturen durch Claude stehen mit „(Claude)“ als Quelle drin: Zeit, Quelle, Kästchen, Zeile, alt, alt-Name, –, neu.
@@ -30,8 +30,9 @@ Ablauf im Keller: eine Schublade bzw. ein Kästchen holen, in der App öffnen, T
 - **Rebrickable:** Teilelisten (eigener API-Schlüssel in der App). **Brickognize:** Teileerkennung per Foto.
 - **Fortschritt der Sets** (gefunden, fertig, Beutel, Plätze, gedruckt) liegt **nur auf dem iPhone** und wird automatisch nach Drive gesichert.
 
-## Was die App kann (v3.14)
+## Was die App kann (v3.15)
 - **Sets:** Liste, Set-Ansicht mit großem Teilebild (antippen = Zoom), Knöpfe **+1 / −1 / ✓**. Bei ✓ kommt eine Rückfrage, wenn noch Teile fehlen. Die Farbskala zeigt alle Töne derselben Farbfamilie hell→dunkel mit Position. Unter „Mehr → Farbtafel“ gibt es eine Übersicht aller Farben.
+- **Teil suchen** (oben im Tab Kästchen, offline): „Hab ich das Teil schon und wo?“ Suche nach Nummer/Name (deutsche Begriffe werden auf Rebrickable-Englisch abgebildet, 2 x 2 = 2x2), Treffer mit Bild und Kästchennummer, Varianten als Hinweis, Galerie aller belegten Kästchen nach Form. Teilekatalog einmal mit WLAN laden (IndexedDB 'cat'). Kamera offline: kommt in die native App (iOS Vision gegen Kästchenfotos, vorher Trefferquote messen).
 - **Kästchen-Ansicht:** zeigt zu einem Kästchen, welche Sets auf den Plätzen etwas daraus brauchen. Darunter zugeklappt „Andere Sets ohne Platz“: offene Sets ohne Platz, die ebenfalls etwas aus dem Kästchen brauchen.
 - **Erfassen** (offline): Kästchennummer + Foto → oben erkennen → Teilenummer bestätigen → in die Tabelle speichern. Danach geht es automatisch zurück zur Liste. Bei Duplikatverdacht (gleiche Nummer oder Rebrickable-Variante in einem anderen Kästchen): „Im Keller prüfen“ vormerken oder „Zusammengeführt in Kästchen …“.
 - **Kästchen prüfen** (Mehr): Fotos ähnlicher Kästchen nebeneinander, um Fehlzuordnungen zu finden.
