@@ -9,7 +9,7 @@
      Vorschläge nicht mehr, sonst müsste man sie ein zweites Mal holen.
    planSlots() und rankSets() sind reine Logik ohne Oberfläche (für die native App übertragbar).
    ========================================================= */
-const PLAN_DEF = { slots: 12, cap: 150, boxCost: 15 };
+const PLAN_DEF = { slots: 24, cap: 150, boxCost: 15 };
 const planCfg = () => ({ ...PLAN_DEF, ...(S.settings.plan || {}) });
 
 /* needs: [{ id, items: [{ n, boxes: [Kästchen…] }] }]  (n = noch fehlende Stück)
