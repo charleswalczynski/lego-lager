@@ -75,7 +75,7 @@ function vBox(box) {
   const open = onP.filter(x => !x.it.done), need = open.reduce((a, x) => a + Math.max(0, x.it.qty - x.it.found), 0);
   const nDone = onP.length - open.length;
   const parts = new Set(rows.map(x => x.it.part));
-  const pic = rows.find(x => x.it.img);
+  const pic = rows.find(x => x.it.img && !x.L.printed) || rows.find(x => x.it.img);
   const sorter = (a, b) => a.it.color.localeCompare(b.it.color) || (a.p && b.p ? slotSort(a.p, b.p) : bagNo(a.s.bag) - bagNo(b.s.bag)) || a.it.part.localeCompare(b.it.part);
   let h = `${moveBar()}${waveBar(box)}<div class="seth">${pic ? img(pic.it.img) : ''}<div style="flex:1;min-width:0"><h2>${esc(info && info.name || S.locs.labels[box] || 'Kästchen ' + box)}</h2><div class="mut" style="font-size:13px">${info && info.parts ? esc(info.parts) : 'nicht in der Tabelle belegt'}</div></div>${info && info.parts ? `<button data-a="m-ask" data-b="${esc(box)}" style="flex:0 0 auto;min-height:36px;align-self:center">Umziehen</button>` : ''}</div>
     <div class="seg"><span><b>${fmt(need)} Teile</b> <span class="mut">für ${fmt(new Set(open.map(x => x.s.num)).size)} ${act ? 'Plätze' : 'Sets'}</span></span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
@@ -84,6 +84,8 @@ function vBox(box) {
     if (parts.size > 1) extra.push(esc(it.part));
     if (L.boxes.length > 1) extra.push('auch ' + L.boxes.filter(b => b !== box).map(esc).join(', '));
     if (L.fuzzy) extra.push(L.via ? `Variante prüfen (${esc(L.via)})` : 'Variante prüfen');
+    /* Bedruckt: Teilebild statt Platznummer links, Platz/Beutel kommt in die Textzeile */
+    if (L.printed) return itemRow(it, i, `data-s="${esc(s.num)}"`, img(it.img), `<b>${esc(p || s.bag || '–')}</b> · ${p ? `${esc(s.bag || '')} · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}`);
     const left = p ? `<span class="slotbig">${esc(p)}</span>` : `<span class="bagbig">${esc(s.bag || '–')}</span>`;
     return itemRow(it, i, `data-s="${esc(s.num)}"`, left, `${p ? `<b>${esc(s.bag || '')}</b> · ` : ''}${esc(s.name)}${extra.length ? ' · ' + extra.join(' · ') : ''}`);
   };
@@ -91,11 +93,11 @@ function vBox(box) {
   if (boxColor.box !== box) boxColor = { box, color: null };
   const sel = boxColor.color, cpart = new Map();
   for (const x of onP) { if (!cpart.has(x.it.part)) cpart.set(x.it.part, []); cpart.get(x.it.part).push(x); }
-  const cblocks = [...cpart].map(([part, xs]) => ({ part, name: xs[0].it.name, cs: colorNeeds(xs) })).filter(b => b.cs.length).sort((a, b) => a.part.localeCompare(b.part));
+  const cblocks = [...cpart].map(([part, xs]) => ({ part, name: xs[0].it.name, prt: xs[0].L.printed, cs: colorNeeds(xs) })).filter(b => b.cs.length).sort((a, b) => a.part.localeCompare(b.part));
   if (cblocks.length) {
     const nc = new Set(cblocks.flatMap(b => b.cs.map(c => c.color))).size;
     h += `<h3 class="sec">Gesuchte Farben</h3><p class="mut" style="margin:0 0 6px;font-size:14px">${nc === 1 ? 'Nur diese eine Farbe wird gebraucht.' : 'Nur diese Farben werden gebraucht. Antippen zeigt nur diese Farbe.'} Alle anderen Farben bleiben im Kästchen.</p>`;
-    for (const b of cblocks) h += `${cblocks.length > 1 ? `<div class="mut" style="font-size:13px;margin:8px 0 4px"><b>${esc(b.part)}</b> · ${esc(b.name)}</div>` : ''}<div class="cgrid">${b.cs.map(c => colorCard(c, `data-a="bc" data-c="${esc(c.color)}"`, c.color === sel)).join('')}</div>`;
+    for (const b of cblocks) h += `${cblocks.length > 1 ? `<div class="mut" style="font-size:13px;margin:8px 0 4px"><b>${esc(b.part)}</b> · ${esc(b.name)}${b.prt ? ' · ' + PRT : ''}</div>` : ''}<div class="cgrid">${b.cs.map(c => colorCard(c, `data-a="bc" data-c="${esc(c.color)}"`, c.color === sel)).join('')}</div>`;
     if (sel) h += `<div class="row2" style="margin:8px 0 0"><button data-a="bc" data-c="">Alle Farben zeigen</button></div>`;
   }
   const shown = onP.filter(x => (!hideDone || !x.it.done) && (!sel || x.it.color === sel)).sort(sorter);

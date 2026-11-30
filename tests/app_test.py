@@ -165,6 +165,18 @@ async def main():
         ex = await ev("""() => locate({ part: '10247', bl: [] })""")
         check('Exakte Nummer ohne Varianten-Hinweis', not ex.get('fuzzy'), ex)
 
+        # Bedruckte Teile: bleiben bei der Grundform, aber deutlich markiert
+        pr = await ev("""() => { S.locs.map['98138'] = ['5']; return locate({ part: '98138pr0197', bl: [] }); }""")
+        check('Bedrucktes Teil bei Grundform, markiert', pr.get('boxes') == ['5'] and pr.get('printed') and not pr.get('fuzzy'), pr)
+        pe = await ev("""() => { S.locs.map['98138pr0197'] = ['77']; const r = locate({ part: '98138pr0197', bl: [] }); delete S.locs.map['98138pr0197']; return r; }""")
+        check('Bedrucktes Teil selbst eingetragen → normal', pe.get('boxes') == ['77'] and not pe.get('printed'), pe)
+        await ev("""() => { const s = S.sets['6086-1']; s.items.push({ part: '98138pr0197', name: 'Tile Round 1 x 1 with Bacteria Print', color: 'Trans-Clear', rgb: 'FCFCFC', qty: 1, found: 0, bl: [], img: '' }, { part: '98138', name: 'Tile Round 1 x 1', color: 'Trans-Clear', rgb: 'FCFCFC', qty: 2, found: 0, bl: [], img: '' }); }""")
+        await go('#box/5'); await W(200); t5 = await ev("document.querySelector('main').textContent")
+        check('Kästchen markiert bedruckt', 'bedruckt – genau aufs Bild schauen' in t5 and '98138pr0197' in t5, t5[-400:])
+        await go('#set/6086-1'); await W(200); ts = await pg.inner_text('main')
+        check('Set markiert bedruckt', 'bedruckt – genau aufs Bild schauen' in ts, ts[-300:])
+        await ev("S.sets['6086-1'].items.splice(-2, 2); delete S.locs.map['98138']; render()")
+
         # Prüfen: Vorbereiten, Verdacht, falsch markieren, übernehmen
         await ev("""() => { S.settings.key = 'k'; S.locs.boxes['123'] = { parts: '3068', name: 'Fliese 2x2', note: '' }; S.locs.boxes['429'] = { parts: '3068b', name: 'Tile 2x2', note: '' }; }""")
         await go('#review'); await W(200)

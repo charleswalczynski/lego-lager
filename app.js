@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.22';
+const VERSION = '3.23';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -62,16 +62,20 @@ async function loadVariants() {
 }
 const variantsOf = k => { const i = VAR.get(norm(k)); return i == null ? [] : VGROUPS[i].map(norm).filter(x => x !== norm(k)); };
 
+/* Bedruckt = Rebrickable-Nummer mit Aufdruck-Endung (pr0197, pat12, px3). Liegt meist nicht bei der Grundform. */
+const PRINT_RE = /(pr|pat|px)\d+[a-z]*$/;
 function locate(it) {
   if (it.kind === 'fig') return { boxes: [], fig: true };
-  const ks = keysFor(it);
-  for (let i = 0; i < ks.length; i++) {
-    const b = S.locs.map[ks[i]];
-    if (b && b.length) return { boxes: b, fuzzy: i > 0 && ks[i] !== norm(it.part) && !(it.bl || []).map(norm).includes(ks[i]) };
-  }
-  for (const k of ks) for (const v of variantsOf(k)) { const b = S.locs.map[v]; if (b && b.length) return { boxes: b, fuzzy: true, via: v }; }
-  return { boxes: [] };
+  const ks = keysFor(it), exact = new Set([norm(it.part), ...(it.bl || []).map(norm)]);
+  for (const k of ks) if (exact.has(k)) { const b = S.locs.map[k]; if (b && b.length) return { boxes: b }; }
+  let hit = null;
+  for (const k of ks) { const b = S.locs.map[k]; if (b && b.length) { hit = { boxes: b, fuzzy: true }; break; } }
+  if (!hit) for (const k of ks) { for (const v of variantsOf(k)) { const b = S.locs.map[v]; if (b && b.length) { hit = { boxes: b, fuzzy: true, via: v }; break; } } if (hit) break; }
+  /* Bedrucktes Teil, das nicht selbst in der Tabelle steht: liegt bei der Grundform, deutlich als bedruckt markieren */
+  if (hit && PRINT_RE.test(norm(it.part))) { hit.printed = true; delete hit.fuzzy; }
+  return hit || { boxes: [] };
 }
+const PRT = '<span class="prt">⚠ bedruckt – genau aufs Bild schauen</span>';
 const boxSort = (a, b) => String(a).localeCompare(String(b), 'de', { numeric: true });
 
 function parseCSV(t) {
@@ -347,7 +351,7 @@ function vSets() {
   h += list.map(s => {
     const t = tot(s), g = fnd(s), st = status(s), mc = missing(s).reduce((a, i) => a + i.qty - i.found, 0);
     const chip = st === 'eingebeutelt' || st === 'komplett' ? `<span class="chip ok">${esc(st)}</span>` : '';
-    return `<a class="card" href="#set/${encodeURIComponent(s.num)}">${img(s.img)}<div><div class="l1"><span class="bagno">${esc(s.bag || '–')}</span><b>${esc(s.name)}</b></div><div class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></div><div class="mut" style="font-size:13px">${esc(s.num.replace(/-1$/, ''))} · ${fmt(g)}/${fmt(t)} Teile${mc ? ` · <span class="miss">${fmt(mc)} fehlen</span>` : ''} ${chip}</div>${hits[s.num] ? hits[s.num].map(it => { const L = locate(it); return `<div class="nm">→ ${it.qty}× ${esc(it.part)} ${CN[it.color] || esc(it.color)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Standort'}</div>`; }).join('') : ''}</div></a>`;
+    return `<a class="card" href="#set/${encodeURIComponent(s.num)}">${img(s.img)}<div><div class="l1"><span class="bagno">${esc(s.bag || '–')}</span><b>${esc(s.name)}</b></div><div class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></div><div class="mut" style="font-size:13px">${esc(s.num.replace(/-1$/, ''))} · ${fmt(g)}/${fmt(t)} Teile${mc ? ` · <span class="miss">${fmt(mc)} fehlen</span>` : ''} ${chip}</div>${hits[s.num] ? hits[s.num].map(it => { const L = locate(it); return `<div class="nm">→ ${it.qty}× ${esc(it.part)} ${CN[it.color] || esc(it.color)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Standort'}${L.printed ? ' · ' + PRT : ''}</div>`; }).join('') : ''}</div></a>`;
   }).join('');
   return h + `<div class="row2" style="margin-top:16px"><button data-a="toggleadd">${open ? 'Hinzufügen schließen' : '+ Sets hinzufügen'}</button><a class="btn" href="#print">Etiketten drucken</a></div>`;
 }
@@ -434,7 +438,7 @@ function partRows(part) {
 /* Eine Zeile beim Sammeln: großes Bild (antippen = groß), Anzahl, Farbe mit Skala, Knöpfe +1 / −1 / ✓ */
 function itemRow(it, i, attrs, left, line2) {
   return `<div class="it2 ${it.done ? 'done' : ''}"><button class="pimg" data-a="zoom" ${attrs} data-i="${i}" aria-label="Teil groß anzeigen">${left}</button>
-    <div class="pinfo"><div class="q">${it.found}<small> / ${it.qty}</small> <span class="cname"><span class="sw" style="background:#${esc(it.rgb)}"></span>${cn(it.color)}</span></div>${colorScale(it)}<div class="nm mut">${line2}</div></div>
+    <div class="pinfo"><div class="q">${it.found}<small> / ${it.qty}</small> <span class="cname"><span class="sw" style="background:#${esc(it.rgb)}"></span>${cn(it.color)}</span></div>${locate(it).printed ? `<div class="prtl">${PRT}</div>` : ''}${colorScale(it)}<div class="nm mut">${line2}</div></div>
     <div class="acts"><button class="plus" data-a="inc" ${attrs} data-i="${i}" ${it.done ? 'disabled' : ''} aria-label="ein Stück mehr">+1</button><button data-a="dec" ${attrs} data-i="${i}" aria-label="ein Stück weniger">−1</button><button class="fz" data-a="done" ${attrs} data-i="${i}" aria-label="${it.done ? 'Wieder öffnen' : 'Als fertig markieren'}">${it.done ? '↺' : '✓'}</button></div></div>`;
 }
 function vColors() {
@@ -458,7 +462,7 @@ function showZoom(s, it) {
   d.innerHTML = `<div class="mbox zoom">${it.img ? `<img src="${esc(it.img)}" alt="">` : '<div class="ph" style="height:200px">kein Bild</div>'}
     <div class="q" style="margin-top:8px">${it.found}<small> / ${it.qty}</small> <span class="cname"><span class="sw big" style="background:#${esc(it.rgb)}"></span>${cnLong(it.color)}</span></div>${colorScale(it)}
     <div style="margin:6px 0"><b>${esc(it.part)}</b> · ${esc(it.name)}</div>
-    <div class="mut" style="font-size:14px"><span class="bagno">${esc(s.bag || '–')}</span> ${esc(s.name)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Kästchen'}</div>
+    <div class="mut" style="font-size:14px"><span class="bagno">${esc(s.bag || '–')}</span> ${esc(s.name)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Kästchen'}${L.printed ? ' · ' + PRT : ''}</div>
     ${zoomColors(it)}
     <div class="row2"><button class="pri" data-m="0">Schließen</button></div></div>`;
   d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-m]')) d.remove(); });
