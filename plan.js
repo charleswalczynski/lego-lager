@@ -74,7 +74,7 @@ function applySlotCount() {
 function planNeeds() {
   const out = [];
   for (const s of Object.values(S.sets)) {
-    if (s.bagged) continue;
+    if (s.bagged || (s.separate && !slotOf(s.num))) continue; // separat komplettieren: nicht für Plätze vorschlagen
     const items = [];
     for (const it of s.items) { if (it.done || it.found >= it.qty || it.kind === 'fig') continue; const L = locate(it); if (L.boxes.length) items.push({ n: it.qty - it.found, boxes: L.boxes }); }
     out.push({ id: s.num, items });
@@ -97,7 +97,7 @@ const evInfo = e => `${fmt(e.parts)} Teile · ${fmt(Object.keys(e.boxes).length)
 function planCard() {
   const free = freeSlots(), w = waveBoxes(), act = activeSlots().length;
   let h = '';
-  if (free.length && Object.values(S.sets).some(s => !s.bagged && !slotOf(s.num))) h += `<a class="btn pri" href="#plan" style="margin-top:8px">Plätze vorschlagen (${fmt(free.length)} frei)</a>`;
+  if (free.length && Object.values(S.sets).some(s => !s.bagged && !s.separate && !slotOf(s.num))) h += `<a class="btn pri" href="#plan" style="margin-top:8px">Plätze vorschlagen (${fmt(free.length)} frei)</a>`;
   if (act) {
     const next = w.open[0];
     h += `<a class="btn" href="#wave" style="margin-top:8px">Durchgang: ${fmt(w.done.length)} erledigt · ${next ? `noch ${fmt(w.open.length)} Kästchen, weiter mit <b>${esc(next[0])}</b>` : 'alles durch'}</a>`;
@@ -173,7 +173,7 @@ function waveBar(box) {
 /* Bestes Set für einen freien Platz (Liste in der Platz-Ansicht) */
 function slotRanking() {
   const r = rankSets(planNeeds(), planOpts());
-  return r.filter(e => { const s = S.sets[e.id]; return s && !s.bagged && !slotOf(s.num); });
+  return r.filter(e => { const s = S.sets[e.id]; return s && !s.bagged && !s.separate && !slotOf(s.num); });
 }
 
 function vPlanSettings() {

@@ -54,7 +54,7 @@ function vSlot(p) {
       <h3 class="sec">Anderes Set auf ${esc(p)} legen</h3>`;
   } else h += `<p class="mut">Welches Set kommt auf ${esc(p)}?</p>`;
   const rank = cur ? [] : slotRanking(), info = Object.fromEntries(rank.map(e => [e.id, e]));
-  const list = Object.values(S.sets).filter(s => !s.bagged && !slotOf(s.num)).sort((a, b) => cur ? bagNo(a.bag) - bagNo(b.bag) : rank.findIndex(e => e.id === a.num) - rank.findIndex(e => e.id === b.num));
+  const list = Object.values(S.sets).filter(s => !s.bagged && !s.separate && !slotOf(s.num)).sort((a, b) => cur ? bagNo(a.bag) - bagNo(b.bag) : rank.findIndex(e => e.id === a.num) - rank.findIndex(e => e.id === b.num));
   if (!list.length) return h + '<p class="empty">Alle offenen Sets liegen schon auf einem Platz.</p>';
   if (!cur && rank.length && rank[0].parts) h += `<p class="mut" style="margin:0 0 4px;font-size:13px">Sortiert nach Teilen, die das Set aus den Kästchen holen kann – Kästchen, die die anderen Plätze auch brauchen, zählen mehr.</p>`;
   return h + list.map((s, k) => { const t = tot(s), g = fnd(s), e = info[s.num]; return `<button class="cand" style="flex-direction:row;align-items:center;gap:10px;width:100%;margin:4px 0${!cur && k === 0 && e && e.parts ? ';border:2px solid var(--ink)' : ''}" data-a="p-set" data-p="${p}" data-s="${esc(s.num)}"><span class="bagno" style="font-size:15px">${esc(s.bag || '–')}</span><span class="nm" style="flex:1">${!cur && k === 0 && e && e.parts ? '<b>Vorschlag:</b> ' : ''}${esc(s.name)}${e ? `<br><small class="mut">${evInfo(e)}</small>` : ''}</span><span class="mut" style="font-size:13px">${t ? Math.round(g / t * 100) : 0} %</span></button>`; }).join('');

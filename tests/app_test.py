@@ -393,6 +393,19 @@ async def main():
         await pg.fill('#q', ''); await W(100)
         await ev("() => { S.settings.setSort = 'bag'; S.sets = JSON.parse(window.__setsBak2); save('settings'); save('sets'); render(); }")
 
+        # Separat komplettieren: fällt aus den Platzvorschlägen
+        await go('#separat/A1,a2,X9'); await W(150)
+        check('Separat: Liste mit unbekannter Nummer', await pg.locator('.sepline').count() == 2 and 'X9' in await pg.inner_text('#main'))
+        await pg.click('[data-a="sep-bulk"]'); await W(150)
+        check('Separat: markiert', await ev("S.sets['6086-1'].separate === true && S.sets['6075-1'].separate === true"))
+        check('Separat: nicht in Platzvorschlägen', await ev("planNeeds().every(x => !S.sets[x.id].separate)"))
+        check('Separat: Filter in Set-Liste', await pg.locator('a.card').count() == 2 and await pg.locator('a.card .chip', has_text='separat').count() == 2)
+        await go('#set/6086-1'); await W(150)
+        check('Separat: kein „Auf freien Platz legen“', await pg.locator('[data-a="p-auto"]').count() == 0)
+        await pg.click('summary'); await pg.click('[data-a="separate"]'); await W(150)
+        check('Separat: zurücknehmen', await ev("!S.sets['6086-1'].separate"))
+        await ev("() => { S.sets['6075-1'].separate = false; S.settings.setProg = 'all'; save('sets'); save('settings'); }")
+
         # Alle Ansichten rendern fehlerfrei
         for h in ['', '#now', '#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find', '#plan', '#wave']:
             await go(h); await W(120)

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.26';
+const VERSION = '3.27';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -322,6 +322,7 @@ function route() {
   if (h === 'ruler') return { v: 'ruler' };
   if (h === 'review') return { v: 'review' };
   if (h === 'colors') return { v: 'colors' };
+  if (h.startsWith('separat/')) return { v: 'sepbulk', id: h.slice(8) };
   if (h.startsWith('slot/')) return { v: 'slot', id: h.slice(5) };
   if (h === 'scan') return { v: 'scan' };
   if (h === 'print') return { v: 'print' };
@@ -387,6 +388,7 @@ function render() {
   else if (r.v === 'print') m.innerHTML = vPrint(r.id);
   else if (r.v === 'set') m.innerHTML = set ? vSet(set) : '<p class="empty">Set nicht gefunden.</p>';
   else if (r.v === 'sets') m.innerHTML = vSets();
+  else if (r.v === 'sepbulk') m.innerHTML = vSepBulk(r.id);
   else m.innerHTML = vNow();
   if (r.v === 'scan' || r.v === 'scanitem') fillPhotos();
   if (r.v === 'review') rvFill();
@@ -398,9 +400,28 @@ function render() {
 }
 const img = (u, cls = '') => u ? `<img src="${esc(u)}" alt="" loading="lazy" class="${cls}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'kein Bild'}))">` : '<div class="ph">kein Bild</div>';
 
+/* Mehrere Sets auf einmal „separat komplettieren“: Link #separat/A1,A3,… (Beutel- oder Setnummern) */
+function sepBulkSets(id) {
+  const want = String(id || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  const found = [], unknown = [];
+  for (const w of want) {
+    const s = Object.values(S.sets).find(x => (x.bag || '').toUpperCase() === w.toUpperCase()) || S.sets[setNum(w)];
+    if (s) { if (!found.includes(s)) found.push(s); } else unknown.push(w);
+  }
+  return { found, unknown };
+}
+function vSepBulk(id) {
+  const { found, unknown } = sepBulkSets(id), todo = found.filter(s => !s.separate);
+  let h = '<h2>Separat komplettieren</h2><p class="mut" style="font-size:14px">Diese Sets sind fast fertig gebaut. Sie werden nicht mehr für Plätze vorgeschlagen. Fortschritt und Teile bleiben, wie sie sind.</p>';
+  h += found.map(s => `<div class="sepline"><span class="bagno">${esc(s.bag || '–')}</span> ${esc(s.name)} <span class="mut">${esc(s.num.replace(/-1$/, ''))}</span>${s.separate ? ' <span class="chip">schon markiert</span>' : ''}${slotOf(s.num) ? ` <span class="chip">liegt auf ${slotOf(s.num)}</span>` : ''}</div>`).join('');
+  if (unknown.length) h += `<p class="miss">Nicht gefunden: ${unknown.map(esc).join(', ')}</p>`;
+  h += todo.length ? `<div class="row2" style="margin-top:14px"><button class="pri" data-a="sep-bulk" data-ids="${esc(id)}">${todo.length} Sets markieren</button></div>` : '<p class="empty">Alle schon markiert.</p>';
+  return h + '<div class="row2"><a class="btn" href="#sets">Zur Set-Liste</a></div>';
+}
+
 /* Set-Liste sortieren und filtern (Auswahl bleibt gespeichert) */
 const SORTS = [['bag', 'Beutel'], ['pct', 'Fertigstellung'], ['partsDesc', 'Meiste Teile'], ['partsAsc', 'Wenigste Teile'], ['theme', 'Thema'], ['name', 'Name']];
-const PROGS = [['all', 'Alle'], ['open', 'Nicht begonnen'], ['work', 'In Arbeit'], ['almost', 'Fast fertig (ab 80 %)'], ['done', 'Fertig']];
+const PROGS = [['all', 'Alle'], ['open', 'Nicht begonnen'], ['work', 'In Arbeit'], ['almost', 'Fast fertig (ab 80 %)'], ['done', 'Fertig'], ['sep', 'Separat komplettieren']];
 const NO_THEME = 'Ohne Thema';
 const themeOf = s => s.theme || NO_THEME;
 function progOk(f, st, pct) {
@@ -436,7 +457,8 @@ function vSets() {
   if (busy) h += `<p class="prog"><b>${esc(busy)}</b> <span id="prog"></span></p>`;
   const q = norm(query), hits = {};
   if (theme) list = list.filter(x => themeOf(x.s) === theme);
-  if (prog !== 'all') list = list.filter(x => progOk(prog, x.st, x.pct));
+  if (prog === 'sep') list = list.filter(x => x.s.separate);
+  else if (prog !== 'all') list = list.filter(x => progOk(prog, x.st, x.pct));
   if (q) list = list.filter(({ s }) => {
     if (norm(s.num + s.name).includes(q) || norm(s.bag) === q || norm((s.theme || '') + (s.subtheme || '')).includes(q)) return true;
     const its = s.items.filter(it => keysFor(it).includes(q) || norm(it.part).startsWith(q));
@@ -463,7 +485,7 @@ function vSets() {
     if (sort === 'theme' && themeOf(s) !== lastTheme && !s.bagged) { lastTheme = themeOf(s); head = `<h3 class="sec">${esc(lastTheme)} (${list.filter(x => !x.s.bagged && themeOf(x.s) === lastTheme).length})</h3>`; }
     if (sort === 'theme' && s.bagged && lastTheme !== '#bagged') { lastTheme = '#bagged'; head = '<h3 class="sec">Eingebeutelt</h3>'; }
     const mc = missing(s).reduce((a, i) => a + i.qty - i.found, 0);
-    const chip = st === 'eingebeutelt' || st === 'komplett' ? `<span class="chip ok">${esc(st)}</span>` : '';
+    const chip = (st === 'eingebeutelt' || st === 'komplett' ? `<span class="chip ok">${esc(st)}</span>` : '') + (s.separate && !s.bagged ? ' <span class="chip">separat</span>' : '');
     const pc = sort === 'pct' ? `<span class="pct">${Math.floor(pct * 100)} %</span> · ` : '';
     const tl = s.theme && sort !== 'theme' ? ` · ${esc(s.theme)}` : '';
     return head + `<a class="card" href="#set/${encodeURIComponent(s.num)}">${img(s.img)}<div><div class="l1"><span class="bagno">${esc(s.bag || '–')}</span><b>${esc(s.name)}</b></div><div class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></div><div class="mut" style="font-size:13px">${esc(s.num.replace(/-1$/, ''))}${tl} · ${pc}${fmt(g)}/${fmt(t)} Teile${mc ? ` · <span class="miss">${fmt(mc)} fehlen</span>` : ''} ${chip}</div>${hits[s.num] ? hits[s.num].map(it => { const L = locate(it); return `<div class="nm">→ ${it.qty}× ${esc(it.part)} ${CN[it.color] || esc(it.color)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Standort'}${L.printed ? ' · ' + PRT : ''}</div>`; }).join('') : ''}</div></a>`;
@@ -597,7 +619,8 @@ function vSet(s) {
   const nDone = s.items.filter(i => i.done).length;
   const sp = slotOf(s.num);
   let h = `<div class="seth"><span class="bagbig">${esc(s.bag || '–')}</span><div><h2>${esc(s.name)}</h2><div class="mut" style="font-size:13px">${esc(s.num)}${s.year ? ' · ' + esc(s.year) : ''} · ${esc(st)}${sp ? ` · <a href="#slot/${sp}">auf ${sp}</a>` : ''}</div></div></div>
-  ${!sp && !s.bagged ? `<div class="row2" style="margin:6px 0 0"><button data-a="p-auto" data-s="${esc(s.num)}" style="min-height:36px">Auf freien Platz legen</button></div>` : ''}
+  ${s.separate && !s.bagged ? '<div class="sepnote">Wird separat komplettiert – nicht für Plätze vorgeschlagen.</div>' : ''}
+  ${!sp && !s.bagged && !s.separate ? `<div class="row2" style="margin:6px 0 0"><button data-a="p-auto" data-s="${esc(s.num)}" style="min-height:36px">Auf freien Platz legen</button></div>` : ''}
   <div class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></div>
   <div class="seg"><span class="mut">${fmt(g)} von ${fmt(t)} Teilen</span>${nDone ? `<button class="link" data-a="hide">${hideDone ? `${nDone} erledigte zeigen` : 'Erledigte ausblenden'}</button>` : ''}</div>`;
   let shown = 0;
@@ -621,6 +644,7 @@ function vSet(s) {
   h += `<div class="row2" style="margin-top:18px">${s.bagged ? '<button data-a="unbag">Doch nicht eingebeutelt</button>' : `<button class="${nDone === s.items.length ? 'pri' : ''}" data-a="bag">Als eingebeutelt markieren</button>`}</div>
   <details><summary>Weitere Aktionen</summary>
   ${s.bagged ? '' : '<div class="row2"><button data-a="allhave">Ganzes Set als vorhanden markieren</button></div>'}
+  ${s.bagged ? '' : `<div class="row2"><button data-a="separate">${s.separate ? 'Wieder für Plätze vorschlagen' : 'Separat komplettieren (nicht auf Plätze)'}</button></div>`}
   <div class="row2"><a class="btn" href="#print/${encodeURIComponent(s.num)}">Etikett drucken</a></div>
   <div class="row2"><input id="bagin" value="${esc(s.bag || '')}" autocapitalize="characters" autocomplete="off" aria-label="Beutelnummer" style="flex:0 1 100px"><button data-a="setbag">Beutelnummer ändern</button></div>
   <div class="row2"><button class="${armed === 'del' ? 'warn' : ''}" data-a="del">${armed === 'del' ? 'Wirklich löschen?' : 'Set löschen'}</button></div></details>`;
@@ -779,6 +803,7 @@ document.addEventListener('click', async ev => {
     s.bag = v; s.printed = false; save('sets'); render(); return;
   }
   if (a === 's-th') { S.settings.setTheme = S.settings.setTheme === el.dataset.t ? '' : el.dataset.t; save('settings'); render(); return; }
+  if (a === 'sep-bulk') { const { found } = sepBulkSets(el.dataset.ids); found.forEach(s => { s.separate = true; }); save('sets'); toast(`${found.length} Sets werden separat komplettiert`); S.settings.setProg = 'sep'; save('settings'); location.hash = '#sets'; return; }
   if (a === 's-reset') { S.settings.setTheme = ''; S.settings.setProg = 'all'; save('settings'); render(); return; }
   if (a === 'undo') return histStep(hist.undo, hist.redo, false);
   if (a === 'redo') return histStep(hist.redo, hist.undo, true);
@@ -796,6 +821,7 @@ document.addEventListener('click', async ev => {
       if (hist.undo.length > 200) hist.undo.shift();
       hist.redo = []; save('sets'); render(); toast('Ganzes Set als vorhanden markiert'); return;
     }
+    if (a === 'separate') { s.separate = !s.separate; save('sets'); render(); toast(s.separate ? `${s.bag || s.num} wird separat komplettiert` : `${s.bag || s.num} wieder für Plätze`); return; }
     if (a === 'del') { if (armed !== 'del') { armed = 'del'; render(); return; } delete S.sets[s.num]; armed = null; save('sets'); location.hash = '#sets'; toast('Set gelöscht'); return; }
     const it = s.items[+el.dataset.i]; if (!it) return;
     const before = { found: it.found, done: it.done };

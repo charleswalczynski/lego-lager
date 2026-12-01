@@ -1,5 +1,5 @@
-const V = 'v39';
-const SHELL = ['./', 'index.html', 'app.js?v=3.26', 'scan.js?v=3.26', 'backup.js?v=3.26', 'review.js?v=3.26', 'find.js?v=3.26', 'move.js?v=3.26', 'plan.js?v=3.26', 'variants.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const V = 'v40';
+const SHELL = ['./', 'index.html', 'app.js?v=3.27', 'scan.js?v=3.27', 'backup.js?v=3.27', 'review.js?v=3.27', 'find.js?v=3.27', 'move.js?v=3.27', 'plan.js?v=3.27', 'variants.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open('shell-' + V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('shell-') && k !== 'shell-' + V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
