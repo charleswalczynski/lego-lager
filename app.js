@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.25';
+const VERSION = '3.26';
 const API = 'https://rebrickable.com/api/v3/lego';
 const DEFAULT_SHEET = '';
 const $ = s => document.querySelector(s);
@@ -31,10 +31,10 @@ const idb = (() => {
   return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) };
 })();
 
-const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, slots: {}, review: { res: {}, photos: {}, refs: {}, prepared: null }, moves: [], wave: { done: [], at: null }, meta: { changes: 0, changedAt: null, lastBackup: null } };
+const S = { settings: { key: '', sheetId: DEFAULT_SHEET, scriptUrl: '', token: '' }, locs: { map: {}, labels: {}, boxes: {}, rows: 0, updated: null }, sets: {}, blColors: null, scan: { items: {}, last: 0 }, slots: {}, review: { res: {}, photos: {}, refs: {}, prepared: null }, moves: [], wave: { done: [], at: null }, meta: { changes: 0, changedAt: null, lastBackup: null }, themes: null };
 const saveT = {};
-function save(k) {
-  if (k === 'sets') { S.meta.changes = (S.meta.changes || 0) + 1; S.meta.changedAt = new Date().toISOString(); save('meta'); }
+function save(k, quiet) {
+  if (k === 'sets' && !quiet) { S.meta.changes = (S.meta.changes || 0) + 1; S.meta.changedAt = new Date().toISOString(); save('meta'); }
   clearTimeout(saveT[k]); saveT[k] = setTimeout(() => idb.set(k, S[k]).catch(() => toast('Speichern fehlgeschlagen')), 250); }
 
 let hideDone = true, busy = null, armed = null, query = '', addOpen = false, printNew = true;
@@ -182,6 +182,7 @@ async function addSet(raw, bulk) {
     }
     for (const f of figs) m.set('fig|' + f.set_num, { id: 'fig|' + f.set_num, kind: 'fig', part: f.set_num, name: f.set_name, img: safeUrl(f.set_img_url), color: 'Minifigur', colorId: null, rgb: 'ffd500', bl: [], blColor: null, qty: f.quantity, found: 0, done: false });
     S.sets[num] = { num, name: info.name, year: info.year, img: safeUrl(info.set_img_url), items: [...m.values()], added: new Date().toISOString(), bagged: false, bag: nextBag() };
+    try { applyTheme(S.sets[num], info.theme_id, await themeMap()); } catch (e) {}
     save('sets');
     busy = (bulk ? bulk + ' · ' : '') + 'Bilder für ' + info.name + ' …'; render();
     await cacheImages(S.sets[num]);
@@ -219,6 +220,42 @@ async function cacheImages(set) {
     }
   };
   await Promise.all([work(), work(), work(), work()]);
+}
+
+/* ---------- Themen (Star Wars, Minecraft …) von Rebrickable, einmal laden, dann offline ---------- */
+let themesRunning = false;
+async function themeMap() {
+  if (S.themes && S.themes.list && Date.now() - Date.parse(S.themes.at || 0) < 30 * 86400e3) return S.themes.list;
+  const list = {};
+  for (const t of await apiAll('/themes/?page_size=1000')) list[t.id] = { n: t.name, p: t.parent_id || null };
+  S.themes = { list, at: new Date().toISOString() }; save('themes');
+  return list;
+}
+function applyTheme(s, id, list) {
+  let t = list[id], root = t, steps = 0;
+  while (root && root.p && list[root.p] && steps++ < 20) root = list[root.p];
+  s.themeId = id; s.theme = root ? root.n : ''; s.subtheme = t && root && t !== root ? t.n : '';
+}
+/* Im Hintergrund: Sets ohne Thema nachtragen (eine Anfrage je Set, Rebrickable erlaubt ~1/s) */
+async function loadThemes() {
+  if (themesRunning || !navigator.onLine || !S.settings.key) return;
+  const todo = Object.values(S.sets).filter(s => !s.theme && !s.themeTried);
+  if (!todo.length) return;
+  themesRunning = true;
+  let n = 0;
+  try {
+    const list = await themeMap();
+    for (const s of todo) {
+      while (busy) await sleep(3000);
+      await sleep(1100);
+      try { const info = await api(`/sets/${encodeURIComponent(s.num)}/`); applyTheme(s, info.theme_id, list); }
+      catch (e) { if (/Schlüssel|online/i.test(e.message)) break; s.themeTried = true; }
+      save('sets', true); n++;
+    }
+  } catch (e) {} finally { themesRunning = false; }
+  if (n) save('sets'); // zählt als eine Änderung, damit die Themen mit in die Sicherung kommen
+  const ae = document.activeElement;
+  if (route().v === 'sets' && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) render();
 }
 
 /* ---------- Rechnen ---------- */
@@ -361,11 +398,35 @@ function render() {
 }
 const img = (u, cls = '') => u ? `<img src="${esc(u)}" alt="" loading="lazy" class="${cls}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'kein Bild'}))">` : '<div class="ph">kein Bild</div>';
 
+/* Set-Liste sortieren und filtern (Auswahl bleibt gespeichert) */
+const SORTS = [['bag', 'Beutel'], ['pct', 'Fertigstellung'], ['partsDesc', 'Meiste Teile'], ['partsAsc', 'Wenigste Teile'], ['theme', 'Thema'], ['name', 'Name']];
+const PROGS = [['all', 'Alle'], ['open', 'Nicht begonnen'], ['work', 'In Arbeit'], ['almost', 'Fast fertig (ab 80 %)'], ['done', 'Fertig']];
+const NO_THEME = 'Ohne Thema';
+const themeOf = s => s.theme || NO_THEME;
+function progOk(f, st, pct) {
+  if (f === 'open') return st === 'offen';
+  if (f === 'work') return st === 'in Arbeit';
+  if (f === 'almost') return st === 'in Arbeit' && pct >= 0.8;
+  if (f === 'done') return st !== 'offen' && st !== 'in Arbeit';
+  return true;
+}
+function setThemes() {
+  const c = {};
+  for (const s of Object.values(S.sets)) c[themeOf(s)] = (c[themeOf(s)] || 0) + 1;
+  return Object.entries(c).sort((a, b) => (a[0] === NO_THEME) - (b[0] === NO_THEME) || b[1] - a[1] || a[0].localeCompare(b[0], 'de'));
+}
 function vSets() {
-  let list = Object.values(S.sets).sort((a, b) => (a.bagged - b.bagged) || bagNo(a.bag) - bagNo(b.bag));
+  const cfg = S.settings, sort = cfg.setSort || 'bag', prog = cfg.setProg || 'all', theme = cfg.setTheme || '';
+  const all = Object.values(S.sets);
+  let list = all.map(s => { const t = tot(s), g = fnd(s); return { s, t, g, pct: t ? g / t : 0, st: status(s) }; });
   const open = addOpen || !list.length || busy;
   let h = backupBar();
-  if (list.length) h += `<div class="sticky"><input id="q" type="search" placeholder="Suchen: Teil, Set, Beutel" value="${esc(query)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Suchen"></div>`;
+  if (list.length) {
+    const th = setThemes();
+    h += `<div class="sticky"><input id="q" type="search" placeholder="Suchen: Teil, Set, Beutel, Thema" value="${esc(query)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Suchen"></div>`;
+    if (th.length > 1 || theme) h += `<div class="chips sfch"><button class="${theme ? '' : 'pri'}" data-a="s-th" data-t="">Alle</button>${th.map(([n, c]) => `<button class="${theme === n ? 'pri' : ''}" data-a="s-th" data-t="${esc(n)}">${esc(n)} <span class="cnum">${c}</span></button>`).join('')}</div>`;
+    h += `<div class="sfrow"><label>Sortieren <select id="ssort">${SORTS.map(([k, l]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>Fortschritt <select id="sprog">${PROGS.map(([k, l]) => `<option value="${k}" ${k === prog ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+  }
   if (!S.settings.key) h += `<div class="warnbox">Zum Anlegen von Sets fehlt der Rebrickable-Schlüssel – <a href="#settings">unter „Mehr“ eintragen</a>.</div>`;
   if (open) {
     h += `<div class="addbox"><div class="row2" style="margin:0"><input id="newset" inputmode="text" placeholder="Set-Nummer, z. B. 6086" autocomplete="off" aria-label="Set-Nummer" ${busy ? 'disabled' : ''}><button class="pri" data-a="add" ${busy ? 'disabled' : ''}>Laden</button></div>`;
@@ -374,18 +435,38 @@ function vSets() {
   }
   if (busy) h += `<p class="prog"><b>${esc(busy)}</b> <span id="prog"></span></p>`;
   const q = norm(query), hits = {};
-  if (q) list = list.filter(s => {
-    if (norm(s.num + s.name).includes(q) || norm(s.bag) === q) return true;
+  if (theme) list = list.filter(x => themeOf(x.s) === theme);
+  if (prog !== 'all') list = list.filter(x => progOk(prog, x.st, x.pct));
+  if (q) list = list.filter(({ s }) => {
+    if (norm(s.num + s.name).includes(q) || norm(s.bag) === q || norm((s.theme || '') + (s.subtheme || '')).includes(q)) return true;
     const its = s.items.filter(it => keysFor(it).includes(q) || norm(it.part).startsWith(q));
     if (its.length) { hits[s.num] = its; return true; }
     return false;
   });
-  if (q && !list.length) return h + '<p class="empty">Nichts gefunden.</p>';
+  const byBag = (a, b) => bagNo(a.s.bag) - bagNo(b.s.bag);
+  const cmp = {
+    bag: byBag,
+    pct: (a, b) => b.pct - a.pct || byBag(a, b),
+    partsDesc: (a, b) => b.t - a.t || byBag(a, b),
+    partsAsc: (a, b) => a.t - b.t || byBag(a, b),
+    theme: (a, b) => (!a.s.theme - !b.s.theme) || String(a.s.theme || '').localeCompare(String(b.s.theme || ''), 'de') || byBag(a, b),
+    name: (a, b) => a.s.name.localeCompare(b.s.name, 'de')
+  }[sort] || byBag;
+  list.sort((a, b) => (a.s.bagged - b.s.bagged) || cmp(a, b));
+  const filtered = theme || prog !== 'all';
+  if ((q || filtered) && !list.length) return h + `<p class="empty">Nichts gefunden.${filtered ? ' <button class="link" data-a="s-reset">Filter zurücksetzen</button>' : ''}</p>`;
   if (!list.length) return h + '<p class="empty">Noch keine Sets. Set-Nummer eingeben, solange du Internet hast – Teileliste und Bilder werden fürs Arbeiten offline gespeichert.</p>';
-  h += list.map(s => {
-    const t = tot(s), g = fnd(s), st = status(s), mc = missing(s).reduce((a, i) => a + i.qty - i.found, 0);
+  if (filtered || sort !== 'bag') h += `<p class="mut sfinfo">${fmt(list.length)} von ${fmt(all.length)} Sets${filtered ? ' · <button class="link" data-a="s-reset">Filter zurücksetzen</button>' : ''}</p>`;
+  let lastTheme = null;
+  h += list.map(({ s, t, g, pct, st }) => {
+    let head = '';
+    if (sort === 'theme' && themeOf(s) !== lastTheme && !s.bagged) { lastTheme = themeOf(s); head = `<h3 class="sec">${esc(lastTheme)} (${list.filter(x => !x.s.bagged && themeOf(x.s) === lastTheme).length})</h3>`; }
+    if (sort === 'theme' && s.bagged && lastTheme !== '#bagged') { lastTheme = '#bagged'; head = '<h3 class="sec">Eingebeutelt</h3>'; }
+    const mc = missing(s).reduce((a, i) => a + i.qty - i.found, 0);
     const chip = st === 'eingebeutelt' || st === 'komplett' ? `<span class="chip ok">${esc(st)}</span>` : '';
-    return `<a class="card" href="#set/${encodeURIComponent(s.num)}">${img(s.img)}<div><div class="l1"><span class="bagno">${esc(s.bag || '–')}</span><b>${esc(s.name)}</b></div><div class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></div><div class="mut" style="font-size:13px">${esc(s.num.replace(/-1$/, ''))} · ${fmt(g)}/${fmt(t)} Teile${mc ? ` · <span class="miss">${fmt(mc)} fehlen</span>` : ''} ${chip}</div>${hits[s.num] ? hits[s.num].map(it => { const L = locate(it); return `<div class="nm">→ ${it.qty}× ${esc(it.part)} ${CN[it.color] || esc(it.color)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Standort'}${L.printed ? ' · ' + PRT : ''}</div>`; }).join('') : ''}</div></a>`;
+    const pc = sort === 'pct' ? `<span class="pct">${Math.floor(pct * 100)} %</span> · ` : '';
+    const tl = s.theme && sort !== 'theme' ? ` · ${esc(s.theme)}` : '';
+    return head + `<a class="card" href="#set/${encodeURIComponent(s.num)}">${img(s.img)}<div><div class="l1"><span class="bagno">${esc(s.bag || '–')}</span><b>${esc(s.name)}</b></div><div class="bar"><i style="width:${t ? Math.round(g / t * 100) : 0}%"></i></div><div class="mut" style="font-size:13px">${esc(s.num.replace(/-1$/, ''))}${tl} · ${pc}${fmt(g)}/${fmt(t)} Teile${mc ? ` · <span class="miss">${fmt(mc)} fehlen</span>` : ''} ${chip}</div>${hits[s.num] ? hits[s.num].map(it => { const L = locate(it); return `<div class="nm">→ ${it.qty}× ${esc(it.part)} ${CN[it.color] || esc(it.color)} · ${L.boxes.length ? 'Kästchen ' + L.boxes.map(esc).join(', ') : 'kein Standort'}${L.printed ? ' · ' + PRT : ''}</div>`; }).join('') : ''}</div></a>`;
   }).join('');
   return h + `<div class="row2" style="margin-top:16px"><button data-a="toggleadd">${open ? 'Hinzufügen schließen' : '+ Sets hinzufügen'}</button><a class="btn" href="#print">Etiketten drucken</a></div>`;
 }
@@ -697,6 +778,8 @@ document.addEventListener('click', async ev => {
     if (!await ask(`<h3>Beutelnummer ändern?</h3><p>${esc(s.num)} ${esc(s.name)}<br>${esc(s.bag || '–')} → <b>${esc(v)}</b></p><p class="mut">Ist das Etikett schon gedruckt, danach neu drucken.</p>`, 'Ändern')) return;
     s.bag = v; s.printed = false; save('sets'); render(); return;
   }
+  if (a === 's-th') { S.settings.setTheme = S.settings.setTheme === el.dataset.t ? '' : el.dataset.t; save('settings'); render(); return; }
+  if (a === 's-reset') { S.settings.setTheme = ''; S.settings.setProg = 'all'; save('settings'); render(); return; }
   if (a === 'undo') return histStep(hist.undo, hist.redo, false);
   if (a === 'redo') return histStep(hist.redo, hist.undo, true);
   if (r.v === 'set' || (r.v === 'box' && el.dataset.s)) {
@@ -781,6 +864,7 @@ document.addEventListener('input', ev => {
   const i = $('#q'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (e) {} }
 });
 document.addEventListener('change', async ev => {
+  if (ev.target.id === 'ssort' || ev.target.id === 'sprog') { S.settings[ev.target.id === 'ssort' ? 'setSort' : 'setProg'] = ev.target.value; save('settings'); render(); return; }
   if (ev.target.id === 'lsize') { S.settings.label = ev.target.value; save('settings'); render(); return; }
   if (ev.target.id !== 'csvin' || !ev.target.files[0] || busy) return;
   const txt = await ev.target.files[0].text();
@@ -797,7 +881,7 @@ addEventListener('online', net); addEventListener('offline', net);
 (async () => {
   net();
   try {
-    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta', 'slots', 'review', 'moves', 'wave']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
+    for (const k of ['settings', 'locs', 'sets', 'blColors', 'scan', 'meta', 'slots', 'review', 'moves', 'wave', 'themes']) { const v = await idb.get(k); if (v) S[k] = k === 'settings' ? { ...S.settings, ...v } : v; }
   } catch (e) { toast('Gerätespeicher nicht verfügbar'); }
   const bad = Object.values(S.sets || {}).filter(s => !s || !Array.isArray(s.items) || s.items.some(i => !i || typeof i.qty !== 'number' || typeof i.found !== 'number'));
   if (bad.length) { S.damaged = bad.length; } else { const n = assignBags(); if (n) toast(n + ' Sets haben Beutelnummern bekommen'); }
@@ -805,6 +889,8 @@ addEventListener('online', net); addEventListener('offline', net);
   applySlotCount();
   render();
   loadVariants().then(() => { const ae = document.activeElement; if (!(ae && /INPUT|TEXTAREA/.test(ae.tagName))) render(); });
+  setTimeout(loadThemes, 4000);
+  addEventListener('online', () => setTimeout(loadThemes, 2000));
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (navigator.storage && navigator.storage.persist) {
     try { const p = await navigator.storage.persist(); const e = $('#persist'); if (e) e.textContent = p ? 'Speicher dauerhaft' : 'Speicher nicht garantiert'; } catch (e) {}

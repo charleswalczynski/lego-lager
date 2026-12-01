@@ -366,6 +366,33 @@ async def main():
         check('Selten: Filter in „Kästchen prüfen“', 'in keinem deiner' in await pg.inner_text('#main'))
         await ev("() => { delete S.scan.items.sx; S.sets = JSON.parse(window.__setsBak); save('sets'); save('scan'); }")
 
+        # Set-Liste sortieren und filtern (Fertigstellung, Teile, Thema)
+        await ev("""() => { window.__setsBak2 = JSON.stringify(S.sets); const L = { 158: { n: 'Star Wars', p: null }, 171: { n: 'Ultimate Collector Series', p: 158 }, 577: { n: 'Minecraft', p: null } };
+          S.sets = { '6086-1': S.sets['6086-1'], '6075-1': S.sets['6075-1'] }; S.slots = {}; S.settings.setTheme = ''; S.settings.setProg = 'all';
+          const a = S.sets['6086-1'], b = S.sets['6075-1']; a.bagged = b.bagged = false; a.items.forEach(t => { t.found = 0; t.done = false; }); b.items.forEach(t => { t.found = 0; t.done = false; }); applyTheme(a, 171, L); applyTheme(b, 577, L);
+          a.items[0].found = 4; a.items[0].done = true; a.items[1].found = 1; render(); }""")
+        await go('#sets'); await W(150)
+        check('Thema mit Hauptthema', await ev("S.sets['6086-1'].theme === 'Star Wars' && S.sets['6086-1'].subtheme === 'Ultimate Collector Series'"))
+        check('Themen-Leiste', await pg.locator('[data-a="s-th"]').count() == 3)
+        await pg.locator('[data-a="s-th"][data-t="Minecraft"]').click(); await W(120)
+        check('Filter Thema', await pg.locator('a.card').count() == 1 and 'Yellow Castle' in await pg.inner_text('a.card'))
+        await pg.locator('[data-a="s-th"][data-t="Minecraft"]').click(); await W(120)
+        check('Thema nochmal antippen hebt Filter auf', await pg.locator('a.card').count() == 2)
+        await pg.select_option('#ssort', 'partsAsc'); await W(120)
+        check('Sortieren: wenigste Teile', 'Yellow Castle' in await pg.locator('a.card').first.inner_text())
+        await pg.select_option('#ssort', 'pct'); await W(120)
+        check('Sortieren: Fertigstellung mit %', '83 %' in await pg.locator('a.card').first.inner_text(), await pg.locator('a.card').first.inner_text())
+        await pg.select_option('#sprog', 'almost'); await W(120)
+        check('Filter fast fertig', await pg.locator('a.card').count() == 1)
+        await pg.select_option('#sprog', 'open'); await W(120)
+        check('Filter nicht begonnen', await pg.locator('a.card').count() == 1 and 'Yellow Castle' in await pg.inner_text('a.card'))
+        await pg.select_option('#ssort', 'theme'); await pg.click('[data-a="s-reset"]'); await W(120)
+        check('Nach Thema gruppiert, Filter zurückgesetzt', await pg.locator('#main h3.sec').count() == 2 and await ev("S.settings.setProg === 'all' && S.settings.setSort === 'theme'"))
+        await pg.fill('#q', 'star wars'); await W(150)
+        check('Suche findet Thema', await pg.locator('a.card').count() == 1)
+        await pg.fill('#q', ''); await W(100)
+        await ev("() => { S.settings.setSort = 'bag'; S.sets = JSON.parse(window.__setsBak2); save('settings'); save('sets'); render(); }")
+
         # Alle Ansichten rendern fehlerfrei
         for h in ['', '#now', '#sets', '#box', '#scan', '#shop', '#settings', '#print', '#slot/P2', '#ruler', '#review', '#colors', '#find', '#plan', '#wave']:
             await go(h); await W(120)

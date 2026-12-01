@@ -222,6 +222,14 @@ body.stepping #undo{display:none!important}
 #undo [data-a="redo"]{flex:0 0 64px;font-size:20px}
 .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
 .chips button{flex:none;min-height:36px;font-size:14px;padding:0 12px;border-radius:18px}
+.sfch{margin:8px -16px 0;padding:0 16px 2px;scrollbar-width:none}
+.sfch::-webkit-scrollbar{display:none}
+.sfch .cnum{opacity:.6;font-variant-numeric:tabular-nums}
+.sfrow{display:flex;gap:8px;margin-top:8px}
+.sfrow label{flex:1;display:flex;flex-direction:column;font-size:12px;font-weight:600;color:var(--mut);gap:2px;min-width:0}
+.sfrow select{font-size:16px;min-height:40px;width:100%;padding:6px 10px}
+.sfinfo{font-size:13px;margin:8px 0 0}
+.card .pct{font-weight:700;color:var(--ink)}
 .rvgroup{border:2px solid var(--y);border-radius:14px;padding:4px 10px;margin:12px 0}
 .rv{padding:12px 0;border-bottom:1px solid var(--line)}
 .rv.ing:last-child{border-bottom:0}
@@ -299,12 +307,12 @@ body[data-v=review] main{max-width:1180px}
 <nav class="tabbar" aria-label="Bereiche"><a href="#now" id="t-now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>Jetzt</a><a href="#sets" id="t-sets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>Sets</a><a href="#box" id="t-box"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Kästchen</a><a href="#find" id="t-find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>Suchen</a><a href="#scan" id="t-scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Erfassen<span class="badge" id="b-scan"></span></a><a href="#settings" id="t-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>Mehr</a></nav>
 <div id="undo" hidden><button data-a="undo" aria-label="Rückgängig">↶ <span class="ul"></span></button><button data-a="redo" aria-label="Wiederholen">↷</button></div>
 <div id="toast" role="status"></div>
-<script src="scan.js?v=3.25"></script>
-<script src="backup.js?v=3.25"></script>
-<script src="review.js?v=3.25"></script>
-<script src="find.js?v=3.25"></script>
-<script src="move.js?v=3.25"></script>
-<script src="plan.js?v=3.25"></script>
-<script src="app.js?v=3.25"></script>
+<script src="scan.js?v=3.26"></script>
+<script src="backup.js?v=3.26"></script>
+<script src="review.js?v=3.26"></script>
+<script src="find.js?v=3.26"></script>
+<script src="move.js?v=3.26"></script>
+<script src="plan.js?v=3.26"></script>
+<script src="app.js?v=3.26"></script>
 </body>
 </html>
